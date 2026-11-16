@@ -47,8 +47,16 @@ the manager to manage files (see [management-app.md](management-app.md)).
 
 ## Desktop manager
 
-**Needs:** Rust (MSVC toolchain), Visual Studio C++ build tools, Qt 6.8 for MSVC 2022 (expected at
-`D:\Qt\6.8.3\msvc2022_64`; set `QT_DIR` to override).
+**Needs:** Rust (MSVC toolchain), Visual Studio C++ build tools, Qt 6.8 for MSVC 2022 with the
+**`qtpdf`** module (expected at `D:\Qt\6.8.3\msvc2022_64`; set `QT_DIR` to override). The
+**Convert route PDF…** button also needs Python with PyMuPDF (`pip install pymupdf`).
+
+Adding `qtpdf` to an existing Qt install with aqtinstall:
+
+```powershell
+pip install aqtinstall
+python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtpdf -O D:\Qt
+```
 
 ```powershell
 cd management_app
@@ -67,6 +75,10 @@ If the manager is open, `cargo build` can't overwrite its exe. Close it first, o
 another `CARGO_TARGET_DIR`.
 
 ## Tools
+
+`tools/pdf_to_mobile.py` converts PDF route descriptions into mobile-friendly Markdown (see
+[library-and-viewers.md](library-and-viewers.md#converting-pdf-route-descriptions)). It needs
+`pip install pymupdf`.
 
 `tools/split_cncc_topos.py` was used once to split the CNCC combined rigging-topo PDF into one
 file per cave. Ease Gill caves go to the Ease Gill folder as `Rigging Topo - <cave>.pdf`. It

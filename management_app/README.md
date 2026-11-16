@@ -15,7 +15,7 @@ of the caving app (the one `gradlew assembleDebug` produces).
 
 ## Build & run
 
-Needs Rust (MSVC toolchain), Qt 6.8 for MSVC 2022 and Visual Studio's C++ tools.
+Needs Rust (MSVC toolchain), Qt 6.8 for MSVC 2022 with the `qtpdf` module, and Visual Studio's C++ tools. Converting route PDFs also needs Python with `pip install pymupdf`.
 
 ```powershell
 .\run.ps1            # debug build + run

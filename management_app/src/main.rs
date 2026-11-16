@@ -2,6 +2,7 @@
 
 mod adb;
 mod manager;
+mod preview;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 

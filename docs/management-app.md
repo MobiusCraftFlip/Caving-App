@@ -7,6 +7,28 @@
 - launches or force-stops the app
 - browses the app's library and uploads, downloads, renames, creates and deletes files and
   folders (drag and drop from Explorer works too)
+- marks files as survey, route description or rigging topo
+- **views** files from the phone (double-click, or **View**)
+- **converts PDF route descriptions** for the phone (**Convert route PDF…**)
+
+## Viewer
+
+Double-clicking a file, or **View**, downloads it into a fresh temporary folder and opens a
+separate viewer window:
+
+| Kind | Shown with |
+|---|---|
+| PDF | Qt PDF's `PdfMultiPageView` (scrolling, zoom, search) |
+| Image | `Image` in a `Flickable`: Fit, 100%, zoom buttons, Ctrl+wheel. Loaded downscaled to at most 8192 px, so 340 MP scans stay manageable |
+| Markdown | Converted to HTML (`preview::markdown_to_html`, using pulldown-cmark) and shown as rich text. Embedded `data:` pictures are written out as files and scaled to the window width. A **Contents** list on the left jumps to each heading |
+| Text | Preformatted rich text |
+
+## Converting route descriptions
+
+**Convert route PDF…** asks for a PDF on the PC, then runs `python tools/pdf_to_mobile.py`
+(falling back to `py`). It uploads the resulting `.md` to the current phone folder and marks it
+`route`. A missing PyMuPDF gives a clear "pip install pymupdf" error. How the conversion works is
+described in [library-and-viewers.md](library-and-viewers.md#converting-pdf-route-descriptions).
 
 ## Files
 
@@ -15,6 +37,7 @@
 | `src/main.rs` | Sets the Fusion style (plain desktop look), creates `QGuiApplication`, loads the QML |
 | `src/manager.rs` | The `Manager` QObject exposed to QML: properties, invokables, background jobs |
 | `src/adb.rs` | Everything that talks to `adb`, plus parsing; unit tests |
+| `src/preview.rs` | Viewer support: file kinds, Markdown → HTML with embedded pictures extracted, file URLs; unit tests |
 | `qml/main.qml` | The window: phone picker, app panel, file list, log |
 | `build.rs` | cxx-qt build: QML module `com.caving.manager` |
 | `run.ps1` / `deploy.ps1` | Build and run / standalone release in `dist\` with the Qt DLLs |

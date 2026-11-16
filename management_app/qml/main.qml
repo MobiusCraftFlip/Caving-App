@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
+import QtQuick.Pdf
 import com.caving.manager
 
 ApplicationWindow {
@@ -140,7 +141,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         opacity: 0.7
-                        text: "Double-click a folder to open it. Drag files or folders from Explorer onto the list to upload. " +
+                        text: "Double-click a folder to open it, or a file to view it. Drag files or folders from Explorer onto the list to upload. " +
                               "File management needs a debug build of the caving app."
                     }
                 }
@@ -169,6 +170,7 @@ ApplicationWindow {
                         enabled: win.connected && !mgr.busy
                         Button { text: "Upload files"; onClicked: uploadFilesDialog.open() }
                         Button { text: "Upload folder"; onClicked: uploadFolderDialog.open() }
+                        Button { text: "Convert route PDF…"; onClicked: convertDialog.open() }
                         Button { text: "New folder"; onClicked: { nameDialog.mode = "new"; nameField.text = ""; nameDialog.open() } }
                         Button {
                             text: "Rename"
@@ -189,6 +191,7 @@ ApplicationWindow {
                                 MenuItem { text: "Clear mark"; onTriggered: mgr.markEntries(JSON.stringify(win.selectedNames()), "") }
                             }
                         }
+                        Button { text: "View"; enabled: win.selectedCount === 1 && win.selectionIsFiles(); onClicked: mgr.preview(win.selectedNames()[0]) }
                         Button { text: "Download"; enabled: win.selectedCount > 0; onClicked: downloadDialog.open() }
                         Button { text: "Delete"; enabled: win.selectedCount > 0; onClicked: deleteDialog.open() }
                         Button { text: "Refresh"; onClicked: mgr.refreshFiles() }
@@ -214,6 +217,7 @@ ApplicationWindow {
                                 onClicked: win.toggle(modelData.name)
                                 onDoubleClicked: {
                                     if (modelData.dir) mgr.openFolder(modelData.name)
+                                    else mgr.preview(modelData.name)
                                 }
                                 contentItem: RowLayout {
                                     spacing: 12
@@ -313,6 +317,12 @@ ApplicationWindow {
         title: "Upload a folder to the phone"
         onAccepted: mgr.upload(JSON.stringify([selectedFolder.toString()]))
     }
+    FileDialog {
+        id: convertDialog
+        title: "Convert a PDF route description for the phone"
+        nameFilters: ["PDF documents (*.pdf)"]
+        onAccepted: mgr.convertPdf(selectedFile.toString())
+    }
     FolderDialog {
         id: downloadDialog
         title: "Download to…"
@@ -353,5 +363,144 @@ ApplicationWindow {
                   win.selectedNames().slice(0, 8).join("\n") + (win.selectedCount > 8 ? "\n…" : "")
         }
         onAccepted: mgr.deleteEntries(JSON.stringify(win.selectedNames()))
+    }
+
+    // ---------- Viewer ----------
+    Connections {
+        target: mgr
+        function onPreviewSerialChanged() { viewer.show(); viewer.raise(); viewer.requestActivate() }
+    }
+
+    Window {
+        id: viewer
+        // Its own top-level window, so it doesn't sit on top of the main window.
+        transientParent: null
+        width: 1000
+        height: 760
+        title: mgr.previewTitle + " - Caving Manager"
+        readonly property var toc: JSON.parse(mgr.previewTocJson)
+        color: palette.window
+
+        Loader {
+            anchors.fill: parent
+            sourceComponent: mgr.previewKind === "pdf" ? pdfView
+                           : mgr.previewKind === "image" ? imageView
+                           : (mgr.previewKind === "markdown" || mgr.previewKind === "text") ? textView : null
+        }
+
+        Component {
+            id: pdfView
+            PdfMultiPageView {
+                document: PdfDocument { source: mgr.previewUrl }
+            }
+        }
+
+        Component {
+            id: imageView
+            ColumnLayout {
+                spacing: 0
+                ToolBar {
+                    Layout.fillWidth: true
+                    RowLayout {
+                        Button { text: "Fit"; onClicked: imgFlick.fit() }
+                        Button { text: "100%"; onClicked: imgFlick.zoom = 1 }
+                        Button { text: "Zoom in"; onClicked: imgFlick.zoom *= 1.5 }
+                        Button { text: "Zoom out"; onClicked: imgFlick.zoom /= 1.5 }
+                        Label { text: "Ctrl + wheel to zoom"; opacity: 0.6 }
+                    }
+                }
+                Flickable {
+                    id: imgFlick
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    property real zoom: 1
+                    function fit() {
+                        if (img.implicitWidth > 0)
+                            zoom = Math.min(width / img.implicitWidth, height / img.implicitHeight)
+                    }
+                    contentWidth: Math.max(width, img.implicitWidth * zoom)
+                    contentHeight: Math.max(height, img.implicitHeight * zoom)
+                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.horizontal: ScrollBar {}
+                    Image {
+                        id: img
+                        source: mgr.previewUrl
+                        // Huge survey scans are loaded downscaled, keeping memory sensible.
+                        sourceSize: Qt.size(8192, 8192)
+                        width: implicitWidth * imgFlick.zoom
+                        height: implicitHeight * imgFlick.zoom
+                        anchors.centerIn: parent
+                        smooth: true
+                        mipmap: true
+                        onStatusChanged: if (status === Image.Ready) imgFlick.fit()
+                    }
+                    WheelHandler {
+                        acceptedModifiers: Qt.ControlModifier
+                        onWheel: (e) => imgFlick.zoom *= e.angleDelta.y > 0 ? 1.15 : 1 / 1.15
+                    }
+                }
+            }
+        }
+
+        Component {
+            id: textView
+            RowLayout {
+                spacing: 0
+                // Contents: click a heading to jump to it.
+                ListView {
+                    id: tocList
+                    visible: viewer.toc.length > 1
+                    Layout.preferredWidth: 280
+                    Layout.fillHeight: true
+                    clip: true
+                    model: viewer.toc
+                    ScrollBar.vertical: ScrollBar {}
+                    header: Label { text: "Contents"; font.bold: true; padding: 8 }
+                    delegate: ItemDelegate {
+                        width: tocList.width
+                        text: modelData.title
+                        font.bold: modelData.level <= 2
+                        leftPadding: 8 + (modelData.level - 1) * 14
+                        onClicked: textPane.jumpTo(index)
+                    }
+                }
+                ScrollView {
+                    id: textPane
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    // Positions of each heading in the plain text, found in order (a title can
+                    // also appear earlier, e.g. in a route list).
+                    property var positions: []
+                    function jumpTo(i) {
+                        if (positions.length === 0) {
+                            var plain = doc.getText(0, doc.length), from = 0, out = []
+                            for (var k = 0; k < viewer.toc.length; k++) {
+                                var p = plain.indexOf(viewer.toc[k].title, from)
+                                out.push(p < 0 ? from : p)
+                                if (p >= 0) from = p + 1
+                            }
+                            positions = out
+                        }
+                        contentItem.contentY = Math.max(0, doc.positionToRectangle(positions[i]).y - 8)
+                    }
+                    TextArea {
+                        id: doc
+                        readOnly: true
+                        textFormat: TextEdit.RichText
+                        baseUrl: mgr.previewBaseUrl
+                        // Pictures are written at a fixed width; fit them to the window instead.
+                        text: mgr.previewHtml.replace(/width="760"/g, 'width="' + Math.max(200, Math.floor(textPane.width - 56)) + '"')
+                        onTextChanged: textPane.positions = []
+                        wrapMode: TextEdit.Wrap
+                        leftPadding: 16
+                        rightPadding: 16
+                        background: Rectangle { color: "white" }
+                        color: "black"
+                        selectByMouse: true
+                    }
+                }
+            }
+        }
     }
 }

@@ -29,6 +29,13 @@ pub mod qobject {
         #[qproperty(QString, apk_path)]
         #[qproperty(QString, current_path)]
         #[qproperty(QString, entries_json)]
+        #[qproperty(QString, preview_kind)]
+        #[qproperty(QString, preview_title)]
+        #[qproperty(QString, preview_url)]
+        #[qproperty(QString, preview_base_url)]
+        #[qproperty(QString, preview_html)]
+        #[qproperty(QString, preview_toc_json)]
+        #[qproperty(i32, preview_serial)]
         type Manager = super::ManagerRust;
     }
 
@@ -71,6 +78,10 @@ pub mod qobject {
         #[qinvokable]
         fn mark_entries(self: Pin<&mut Manager>, names_json: &QString, doc_type: &QString);
         #[qinvokable]
+        fn preview(self: Pin<&mut Manager>, name: &QString);
+        #[qinvokable]
+        fn convert_pdf(self: Pin<&mut Manager>, pdf_url: &QString);
+        #[qinvokable]
         fn clear_log(self: Pin<&mut Manager>);
     }
 
@@ -88,6 +99,14 @@ pub struct ManagerRust {
     apk_path: QString,
     current_path: QString,
     entries_json: QString,
+    preview_kind: QString,
+    preview_title: QString,
+    preview_url: QString,
+    preview_base_url: QString,
+    preview_html: QString,
+    preview_toc_json: QString,
+    /// Bumped each time a preview is ready, so QML knows to open the viewer.
+    preview_serial: i32,
 
     log_lines: Vec<String>,
 }
@@ -106,6 +125,13 @@ impl Default for ManagerRust {
             apk_path: QString::from(&apk),
             current_path: QString::default(),
             entries_json: QString::from("[]"),
+            preview_kind: QString::default(),
+            preview_title: QString::default(),
+            preview_url: QString::default(),
+            preview_base_url: QString::default(),
+            preview_html: QString::default(),
+            preview_toc_json: QString::from("[]"),
+            preview_serial: 0,
             log_lines: Vec::new(),
         }
     }
@@ -116,6 +142,17 @@ enum Outcome {
     Message(String),
     Devices(Vec<adb::Device>, Option<String>),
     Version(Option<String>),
+    Preview(Preview),
+}
+
+/// A file downloaded and prepared for the viewer.
+struct Preview {
+    kind: String,
+    title: String,
+    url: String,
+    base_url: String,
+    html: String,
+    toc_json: String,
 }
 
 type Logger = std::sync::Arc<dyn Fn(String) + Send + Sync>;
@@ -185,6 +222,17 @@ impl qobject::Manager {
                         o.as_mut().append_log(m);
                     }
                     Ok(Outcome::Devices(devices, chosen)) => o.as_mut().apply_devices(devices, chosen),
+                    Ok(Outcome::Preview(p)) => {
+                        o.as_mut().set_preview_kind(QString::from(&p.kind));
+                        o.as_mut().set_preview_title(QString::from(&p.title));
+                        o.as_mut().set_preview_url(QString::from(&p.url));
+                        o.as_mut().set_preview_base_url(QString::from(&p.base_url));
+                        o.as_mut().set_preview_html(QString::from(&p.html));
+                        o.as_mut().set_preview_toc_json(QString::from(&p.toc_json));
+                        o.as_mut().set_status(QString::from("Ready"));
+                        let n = *o.preview_serial() + 1;
+                        o.as_mut().set_preview_serial(n);
+                    }
                     Ok(Outcome::Version(v)) => {
                         let text = v.map(|v| format!("Installed: v{v}")).unwrap_or_else(|| "Not installed".into());
                         o.as_mut().set_app_version(QString::from(&text));
@@ -467,6 +515,90 @@ impl qobject::Manager {
                 _ => "unmarked",
             };
             Ok(Outcome::Message(format!("Marked {} item(s) as {what}", names.len())))
+        });
+    }
+
+    /// Downloads a file into a temporary folder and prepares it for the viewer window.
+    pub fn preview(self: Pin<&mut Self>, name: &QString) {
+        let dir = self.current_path().to_string();
+        let name = name.to_string();
+        self.spawn_job("Opening", false, move |adb, _| {
+            let kind = crate::preview::kind_of(&name);
+            if kind == "other" {
+                return Err(format!("{name} can't be previewed"));
+            }
+            // A fresh folder per preview, so a viewer that's still open keeps its files.
+            let base = std::env::temp_dir().join("caving_manager_preview").join(format!(
+                "{}",
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+            ));
+            std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+            adb.download(&dir, &[name.clone()], &base)?;
+            let path = base.join(&name);
+            let (mut html, mut toc_json) = (String::new(), "[]".to_string());
+            if kind == "markdown" || kind == "text" {
+                let text = std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read {name}: {e}"))?;
+                if kind == "markdown" {
+                    let (h, toc) = crate::preview::markdown_to_html(&text, &base);
+                    html = h;
+                    toc_json = serde_json::Value::Array(
+                        toc.iter().map(|t| serde_json::json!({"level": t.level, "title": t.title})).collect(),
+                    )
+                    .to_string();
+                } else {
+                    html = format!("<pre>{}</pre>", text.replace('&', "&amp;").replace('<', "&lt;"));
+                }
+            }
+            Ok(Outcome::Preview(Preview {
+                kind: kind.to_string(),
+                title: name,
+                url: crate::preview::file_url(&path),
+                base_url: crate::preview::file_url(&base) + "/",
+                html,
+                toc_json,
+            }))
+        });
+    }
+
+    /// Converts a PDF route description on this PC into a mobile-friendly Markdown document
+    /// (tools/pdf_to_mobile.py), uploads it to the current folder and marks it as a route description.
+    pub fn convert_pdf(self: Pin<&mut Self>, pdf_url: &QString) {
+        let dir = self.current_path().to_string();
+        let pdf = url_to_path(&pdf_url.to_string());
+        self.spawn_job("Converting route description", true, move |adb, log| {
+            let root = adb::project_root().ok_or("Couldn't find the project folder (tools/pdf_to_mobile.py)")?;
+            let script = root.join("tools").join("pdf_to_mobile.py");
+            let stem = pdf.file_stem().map(|s| s.to_string_lossy().to_string()).ok_or("Not a file")?;
+            let name = format!("{stem}.md");
+            let out_dir = std::env::temp_dir().join("caving_manager_convert");
+            let _ = std::fs::remove_dir_all(&out_dir);
+            std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+            let out = out_dir.join(&name);
+
+            let run = |python: &str| {
+                let mut c = Command::new(python);
+                c.arg(&script).arg(&pdf).arg(&out).env("PYTHONIOENCODING", "utf-8");
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    c.creation_flags(0x0800_0000);
+                }
+                c.output()
+            };
+            let output = run("python").or_else(|_| run("py")).map_err(|e| format!("Couldn't run Python: {e}"))?;
+            let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+            if !output.status.success() {
+                if stderr.contains("No module named") && stderr.contains("pymupdf") {
+                    return Err("The converter needs PyMuPDF: run  pip install pymupdf".into());
+                }
+                return Err(format!("Conversion failed:
+{}", stderr.trim()));
+            }
+            log(stdout.trim().to_string());
+            adb.upload(&[out], &dir, &mut |m| log(m))?;
+            adb.set_types(&dir, &[name.clone()], Some("route"))?;
+            Ok(Outcome::Message(format!("Converted and uploaded {name} (marked as a route description)")))
         });
     }
 

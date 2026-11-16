@@ -133,5 +133,45 @@ each time panning or zooming settles.
 
 **PDF pages**: previous/next buttons.
 
-**Text**: Markdown is rendered with `multiplatform-markdown-renderer-m3`; `.txt` is shown in a
-monospace font. A-/A+ scales the font.
+**Text** (`.txt`): monospace, scrollable. A-/A+ scales the font.
+
+### Markdown documents
+
+`viewer/MarkdownDoc.kt` handles notes and converted route descriptions alike:
+
+- `parseMarkdown` splits the file into **blocks**: headings, pictures, and one block per
+  paragraph. They're shown in a `LazyColumn`, so a long document only lays out what's on screen.
+- Paragraphs are rendered with `multiplatform-markdown-renderer-m3`. Headings are drawn directly
+  at phone-friendly sizes, because the library's defaults are huge.
+- **Contents** (list icon in the top bar, shown when there are 2 or more headings) lists every
+  heading, indented by level. Tapping one scrolls straight to it.
+- **Pictures** written as `![alt](...)` on their own line are shown full width. They can be
+  embedded `data:` URIs or paths relative to the document's folder. Tapping one opens it full
+  screen with pinch-zoom.
+- **Reading position** is remembered: the first visible block is saved, half a second after
+  scrolling stops, in the same `page:<path>` preference that PDFs use for their page.
+- **Edit** is hidden for files over 256 KB (converted documents with embedded pictures).
+
+### Converting PDF route descriptions
+
+PDF route descriptions are laid out for printing, so on a phone they need zooming and panning
+line by line. `tools/pdf_to_mobile.py` (PyMuPDF) turns one into a single self-contained `.md`:
+
+| Step | How |
+|---|---|
+| Body text size | The most common font size by character count |
+| Headings | ≥1.6x body → `#`; ≥1.35x → `##`; ≥1.15x bold → `###`; short bold body-size lines ending in ":" (e.g. "Rigging:", "Tackle:") → `###` |
+| Paragraphs | Lines joined; a vertical gap starts a new paragraph; hyphenated line breaks undone; a paragraph that continues onto the next page is rejoined |
+| Emphasis | Bold runs become `**bold**`; smaller indented notes become `>` quotes |
+| Lists | Bullet glyphs (including Symbol/Wingdings private-use characters) become `-` items, nested by indent; dot-leader dashes become " — " |
+| Page furniture | Text in the top/bottom 60 pt that repeats on most pages (titles, dates, licence lines), plus small footer text, is dropped |
+| Pictures | Embedded images, adjacent image strips (e.g. a map split into 7 bands) merged, and large vector drawings, are rendered from the page at native resolution (capped at 2400 px wide), saved as JPEG or PNG (whichever is smaller) and embedded as `data:` URIs. Text inside a picture's area is left to the picture |
+| Characters | U+FFFD from fonts without a Unicode map (usually curly quotes) → `'` |
+
+The Ease Gill guide (22 pages, 1.4 MB PDF) becomes an 836 KB document with 50 headings and 2
+pictures. Run it from the desktop manager (**Convert route PDF…**, which also uploads the result
+and marks it as a route description) or directly:
+
+```
+python tools/pdf_to_mobile.py "route description.pdf" [output.md]
+```
