@@ -13,7 +13,7 @@ becomes the *trip folder*. The checklist shows:
 | Trip folder | Number of files stored under it (warns when empty) |
 | Permissions | Calls, SMS, phone state, contacts, notifications. **Grant** requests them all |
 | Aeroplane mode | Live, from `RadioStatus.airplaneMode()`; button opens the system setting |
-| Screen auto-off | Device-admin permission and idle time (see below)
+| Screen auto-off | Device-admin permission and idle time (see below) |
 | Lock screen | Manual tick: the notification appears on the lock screen and the Aeroplane tile works there. Includes the Samsung settings that commonly block this |
 
 None of the items block starting. **Start cave mode** calls `Prefs.startCave(rel)`, which records
