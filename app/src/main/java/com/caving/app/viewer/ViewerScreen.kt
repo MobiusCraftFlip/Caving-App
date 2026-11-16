@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,11 +38,13 @@ fun ViewerScreen(
     rel: String,
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
+    allowFavourite: Boolean = false,
 ) {
     val file = container.library.resolve(rel)
     val kind = FileKind.of(file)
     val scope = rememberCoroutineScope()
     val invert by container.prefs.invertDocuments.collectAsState(initial = true)
+    val favourites by container.prefs.favourites.collectAsState(initial = emptySet())
     var textScale by rememberSaveable { mutableFloatStateOf(1f) }
     val initialPage by produceState<Int?>(null, rel) { value = container.prefs.pageFor(rel) }
 
@@ -51,6 +56,16 @@ fun ViewerScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
+                    if (allowFavourite) {
+                        val fav = rel in favourites
+                        IconButton(onClick = { scope.launch { container.prefs.toggleFavourite(rel) } }) {
+                            Icon(
+                                if (fav) Icons.Filled.Star else Icons.Outlined.Star,
+                                if (fav) "Remove from favourites" else "Add to favourites",
+                                tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     when (kind) {
                         FileKind.PDF, FileKind.IMAGE -> TextButton(onClick = {
                             scope.launch { container.prefs.setInvertDocuments(!invert) }

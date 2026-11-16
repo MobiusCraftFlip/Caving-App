@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +58,12 @@ fun LibraryBrowser(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onError: (String) -> Unit = {},
+    /** Paths marked as favourites (shown with a star). */
+    favourites: Set<String> = emptySet(),
+    /** Entries pinned in a "Favourites" section above the folder contents. */
+    pinned: List<Entry> = emptyList(),
+    /** Long-press action when not [editable] (e.g. toggle favourite in cave mode). */
+    onLongPress: ((Entry) -> Unit)? = null,
 ) {
     val version by repo.version.collectAsState()
     var entries by remember(rel) { mutableStateOf<List<Entry>?>(null) }
@@ -63,6 +72,7 @@ fun LibraryBrowser(
     }
 
     var menuFor by remember { mutableStateOf<Entry?>(null) }
+    var menuRow by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf<Entry?>(null) }
     var moving by remember { mutableStateOf<Entry?>(null) }
     var deleting by remember { mutableStateOf<Entry?>(null) }
@@ -73,48 +83,63 @@ fun LibraryBrowser(
     }
 
     val list = entries ?: return
-    if (list.isEmpty()) {
+    if (list.isEmpty() && pinned.isEmpty()) {
         Box(modifier.padding(contentPadding)) {
             CenteredMessage(if (editable) "Empty folder.\nUse the menu to import files or add a note." else "Empty folder.")
         }
         return
     }
 
-    LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
-        items(list, key = { it.relPath }) { e ->
-            Box {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp)
-                        .combinedClickable(
-                            onClick = { onOpen(e) },
-                            onLongClick = if (editable) ({ menuFor = e }) else null,
+    @Composable
+    fun EntryRow(e: Entry, menuKey: String) {
+        Box {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .combinedClickable(
+                        onClick = { onOpen(e) },
+                        onLongClick = when {
+                            editable -> ({ menuFor = e; menuRow = menuKey })
+                            onLongPress != null -> ({ onLongPress(e) })
+                            else -> null
+                        },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KindBadge(e.kind)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (e.kind != FileKind.FOLDER) {
+                        Text(
+                            formatSize(e.size) + " · " + DATE.format(Date(e.modified)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    KindBadge(e.kind)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (e.kind != FileKind.FOLDER) {
-                            Text(
-                                formatSize(e.size) + " · " + DATE.format(Date(e.modified)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
-                DropdownMenu(expanded = menuFor == e, onDismissRequest = { menuFor = null }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { renaming = e; menuFor = null })
-                    DropdownMenuItem(text = { Text("Move") }, onClick = { moving = e; menuFor = null })
-                    DropdownMenuItem(text = { Text("Delete") }, onClick = { deleting = e; menuFor = null })
+                if (e.relPath in favourites) {
+                    Icon(Icons.Filled.Star, "Favourite", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DropdownMenu(expanded = menuFor == e && menuRow == menuKey, onDismissRequest = { menuFor = null }) {
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { renaming = e; menuFor = null })
+                DropdownMenuItem(text = { Text("Move") }, onClick = { moving = e; menuFor = null })
+                DropdownMenuItem(text = { Text("Delete") }, onClick = { deleting = e; menuFor = null })
+            }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+
+    LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
+        if (pinned.isNotEmpty()) {
+            item(key = "hdr:fav") { SectionHeader("Favourites") }
+            items(pinned, key = { "fav:" + it.relPath }) { e -> EntryRow(e, "fav") }
+            if (list.isNotEmpty()) item(key = "hdr:all") { SectionHeader("All files") }
+        }
+        items(list, key = { it.relPath }) { e -> EntryRow(e, "all") }
     }
 
     renaming?.let { e ->
@@ -217,6 +242,16 @@ fun FolderPickerDialog(
         },
         confirmButton = { TextButton(onClick = { onPick(current) }) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
     )
 }
 

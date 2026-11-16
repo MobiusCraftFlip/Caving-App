@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.caving.app.AppContainer
 import com.caving.app.comms.CallSmsScreen
+import com.caving.app.library.Entry
 import com.caving.app.library.FileKind
 import com.caving.app.library.LibraryBrowser
 import com.caving.app.notes.NoteEditor
@@ -118,6 +120,7 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
                 val rel = e.arguments?.getString("path") ?: rootRel
                 CaveBrowse(
                     container = container,
+                    rootRel = rootRel,
                     rel = rel,
                     isRoot = rel == rootRel,
                     onBack = { nav.popBackStack() },
@@ -131,6 +134,7 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
                     rel = e.arguments?.getString("path").orEmpty(),
                     onBack = { nav.popBackStack() },
                     onEdit = { nav.navigate("note?path=${enc(it)}") },
+                    allowFavourite = true,
                 )
             }
             composable("note?path={path}", arguments = pathArg) { e ->
@@ -157,6 +161,7 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
 @Composable
 private fun CaveBrowse(
     container: AppContainer,
+    rootRel: String,
     rel: String,
     isRoot: Boolean,
     onBack: () -> Unit,
@@ -164,6 +169,16 @@ private fun CaveBrowse(
     onOpenFile: (String) -> Unit,
 ) {
     val airplane by container.radio.airplaneMode().collectAsState(initial = container.radio.isAirplaneOn())
+    val scope = rememberCoroutineScope()
+    val favourites by container.prefs.favourites.collectAsState(initial = emptySet())
+    val version by container.library.version.collectAsState()
+    // Favourites inside this trip, pinned at the top of the trip folder.
+    val pinned by produceState(emptyList<Entry>(), favourites, version, isRoot) {
+        value = if (!isRoot) emptyList() else favourites
+            .filter { rootRel.isEmpty() || it == rootRel || it.startsWith("$rootRel/") }
+            .mapNotNull { container.library.entryFor(it) }
+            .sortedBy { it.name.lowercase() }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -205,7 +220,18 @@ private fun CaveBrowse(
                         else -> Unit
                     }
                 },
+                favourites = favourites,
+                pinned = pinned,
+                onLongPress = { e -> scope.launch { container.prefs.toggleFavourite(e.relPath) } },
             )
+            if (favourites.isEmpty() && isRoot) {
+                Text(
+                    "Tip: long-press a file, or tap the star while viewing it, to pin it here.",
+                    Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

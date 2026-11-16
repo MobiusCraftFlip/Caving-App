@@ -91,6 +91,11 @@ class LibraryRepository(val root: File) {
             .sortedWith(compareBy<Entry>({ it.kind != FileKind.FOLDER }, { it.name.lowercase(Locale.ROOT) }))
     }
 
+    /** Looks up a single file or folder; null if it no longer exists. */
+    suspend fun entryFor(rel: String): Entry? = withContext(Dispatchers.IO) {
+        runCatching { resolve(rel) }.getOrNull()?.takeIf { it.exists() }?.toEntry()
+    }
+
     suspend fun listFolders(rel: String): List<Entry> = list(rel).filter { it.kind == FileKind.FOLDER }
 
     suspend fun createFolder(parentRel: String, name: String): String = withContext(Dispatchers.IO) {

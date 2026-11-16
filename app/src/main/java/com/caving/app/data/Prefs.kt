@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -43,6 +44,7 @@ class Prefs(private val context: Context) {
         val LAST_END = longPreferencesKey("last_trip_end")
         val INVERT = booleanPreferencesKey("invert_documents")
         val SMS_QUEUE = stringPreferencesKey("sms_queue")
+        val FAVOURITES = stringSetPreferencesKey("favourites")
         fun page(path: String) = intPreferencesKey("page:$path")
     }
 
@@ -81,6 +83,17 @@ class Prefs(private val context: Context) {
 
     suspend fun setInvertDocuments(v: Boolean) {
         ds.edit { it[K.INVERT] = v }
+    }
+
+    // ---- Favourites (library-relative paths, shown at the top in cave mode) ----
+
+    val favourites: Flow<Set<String>> = ds.data.map { it[K.FAVOURITES] ?: emptySet() }
+
+    suspend fun toggleFavourite(rel: String) {
+        ds.edit {
+            val cur = it[K.FAVOURITES] ?: emptySet()
+            it[K.FAVOURITES] = if (rel in cur) cur - rel else cur + rel
+        }
     }
 
     // ---- Viewer position ----
