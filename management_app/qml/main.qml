@@ -32,6 +32,12 @@ ApplicationWindow {
         if (b < 1048576) return Math.round(b / 1024) + " KB"
         return (b / 1048576).toFixed(1) + " MB"
     }
+    readonly property var typeLabels: ({ survey: "Survey", route: "Route desc.", topo: "Rigging topo" })
+    function selectionIsFiles() {
+        var names = selectedNames()
+        if (names.length === 0) return false
+        return names.every(n => { var e = entries.find(x => x.name === n); return e && !e.dir })
+    }
     function urlsToJson(urls) {
         var a = []
         for (var i = 0; i < urls.length; i++) a.push(urls[i].toString())
@@ -169,6 +175,20 @@ ApplicationWindow {
                             enabled: win.selectedCount === 1
                             onClicked: { nameDialog.mode = "rename"; nameField.text = win.selectedNames()[0]; nameDialog.open() }
                         }
+                        Button {
+                            id: markButton
+                            text: "Mark as ▾"
+                            enabled: win.selectionIsFiles()
+                            onClicked: markMenu.popup(markButton, 0, markButton.height)
+                            Menu {
+                                id: markMenu
+                                MenuItem { text: "Survey"; onTriggered: mgr.markEntries(JSON.stringify(win.selectedNames()), "survey") }
+                                MenuItem { text: "Route description"; onTriggered: mgr.markEntries(JSON.stringify(win.selectedNames()), "route") }
+                                MenuItem { text: "Rigging topo"; onTriggered: mgr.markEntries(JSON.stringify(win.selectedNames()), "topo") }
+                                MenuSeparator {}
+                                MenuItem { text: "Clear mark"; onTriggered: mgr.markEntries(JSON.stringify(win.selectedNames()), "") }
+                            }
+                        }
                         Button { text: "Download"; enabled: win.selectedCount > 0; onClicked: downloadDialog.open() }
                         Button { text: "Delete"; enabled: win.selectedCount > 0; onClicked: deleteDialog.open() }
                         Button { text: "Refresh"; onClicked: mgr.refreshFiles() }
@@ -207,6 +227,10 @@ ApplicationWindow {
                                         Layout.preferredWidth: 40
                                     }
                                     Label { text: modelData.name; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                                    Label {
+                                        text: win.typeLabels[modelData.type] || ""
+                                        Layout.preferredWidth: 90
+                                    }
                                     Label {
                                         text: modelData.dir ? "" : win.formatSize(modelData.size)
                                         opacity: 0.6

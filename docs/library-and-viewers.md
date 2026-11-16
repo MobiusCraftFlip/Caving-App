@@ -32,6 +32,19 @@ a folder into itself), `delete` (recursive), `newNote`, `tripNote`, `readText`, 
 (write to a temp file, then rename), `importStream` (copy to `.part`, then rename),
 `countFiles`, `filesModifiedSince`.
 
+## Document types
+
+PDFs and images can be marked as a **survey**, **route description** or **rigging topo**. A marked
+file shows its type's icon (map, signpost, carabiner) instead of the PDF/IMG badge, and the type
+name in its subtitle.
+
+- **In the app**: long-press the file in normal mode → **Mark as…**. The dialog includes "Not marked".
+- **In the manager**: select one or more files → **Mark as ▾**.
+- **Storage**: a hidden `.doctypes` file in each folder, one `type<TAB>name` line per marked file
+  (`survey`, `route`, `topo`). Keeping it per folder means moving or renaming a folder keeps its
+  marks. It's plain text, so the app and the manager read and write the same file. Renames,
+  moves and deletes in either keep it in step.
+
 ## Import (normal mode only)
 
 `ImportManager` uses the Storage Access Framework, so no storage permission is needed:
@@ -113,8 +126,13 @@ DetailSource                        DeepZoomViewer
 `ZoomableBox` (`ui/common/Common.kt`) handles the gestures: pinch to zoom around the fingers,
 drag to pan (clamped to the content), double-tap to toggle 3x.
 
-**PDF pages**: previous/next buttons. The last page viewed is remembered per document
-(`Prefs.pageFor`/`setPage`).
+**Remembered position**: each document reopens where it was left. The last PDF page is stored in
+`Prefs.pageFor`/`setPage`. The zoom is stored in `Prefs.zoomFor`/`setZoom` as the scale plus the
+point at the centre of the screen, given as a fraction of the page or image so it still works
+after rotating the phone. A PDF's zoom is restored only on the page it was saved for. It's saved
+each time panning or zooming settles.
+
+**PDF pages**: previous/next buttons.
 
 **Text**: Markdown is rendered with `multiplatform-markdown-renderer-m3`; `.txt` is shown in a
 monospace font. A-/A+ scales the font.

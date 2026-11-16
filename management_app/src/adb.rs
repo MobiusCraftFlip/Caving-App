@@ -10,6 +10,10 @@ use std::process::{Command, Stdio};
 
 pub const PACKAGE: &str = "com.caving.app";
 pub const LIBRARY: &str = "files/library";
+/// Per-folder file of document types, shared with the app: one `type<TAB>name` line per file.
+pub const TYPES_FILE: &str = ".doctypes";
+/// Valid document types (the app's `DocType` keys).
+pub const DOC_TYPES: [&str; 3] = ["survey", "route", "topo"];
 const TMP: &str = "/data/local/tmp/caving_manager";
 
 #[cfg(windows)]
@@ -32,6 +36,8 @@ pub struct RemoteEntry {
     pub size: u64,
     /// Seconds since the Unix epoch.
     pub modified: i64,
+    /// "survey", "route" or "topo" if the file has been marked.
+    pub doc_type: Option<String>,
 }
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -239,10 +245,69 @@ impl Adb {
         let script = format!(
             "mkdir -p {d} && cd {d} && for f in * ; do [ -e \"$f\" ] || continue; \
              if [ -d \"$f\" ]; then t=d; else t=f; fi; \
-             printf '%s|%s|%s|%s\\n' \"$t\" \"$(stat -c %s \"$f\")\" \"$(stat -c %Y \"$f\")\" \"$f\"; done",
-            d = sh_quote(&dir)
+             printf '%s|%s|%s|%s\\n' \"$t\" \"$(stat -c %s \"$f\")\" \"$(stat -c %Y \"$f\")\" \"$f\"; done; \
+             echo __TYPES__; cat {types} 2>/dev/null; true",
+            d = sh_quote(&dir),
+            types = TYPES_FILE
         );
         Ok(parse_listing(&self.run_as(&script)?))
+    }
+
+    fn types_path(dir: &str) -> String {
+        format!("{}/{TYPES_FILE}", library_path(dir))
+    }
+
+    /// Document types in library folder `dir`, as (name, type) pairs.
+    pub fn read_types(&self, dir: &str) -> Result<Vec<(String, String)>> {
+        let out = self.run_as(&format!("cat {} 2>/dev/null; true", sh_quote(&Self::types_path(dir))))?;
+        Ok(parse_types(&out))
+    }
+
+    fn write_types(&self, dir: &str, types: &[(String, String)]) -> Result<()> {
+        let path = Self::types_path(dir);
+        if types.is_empty() {
+            return self.run_as(&format!("rm -f {}", sh_quote(&path))).map(|_| ());
+        }
+        let mut sorted = types.to_vec();
+        sorted.sort();
+        let text: String = sorted.iter().map(|(n, t)| format!("{t}\t{n}\n")).collect();
+        let tmp = format!("{path}.tmp");
+        self.run_as(&format!(
+            "printf '%s' {text} > {tmp} && mv {tmp} {path}",
+            text = sh_quote(&text),
+            tmp = sh_quote(&tmp),
+            path = sh_quote(&path)
+        ))
+        .map(|_| ())
+    }
+
+    /// Marks files in `dir` as a document type; `None` clears the mark.
+    pub fn set_types(&self, dir: &str, names: &[String], doc_type: Option<&str>) -> Result<()> {
+        if let Some(t) = doc_type {
+            if !DOC_TYPES.contains(&t) {
+                return Err(format!("Unknown document type {t:?}"));
+            }
+        }
+        for n in names {
+            validate_name(n)?;
+        }
+        let mut types = self.read_types(dir)?;
+        types.retain(|(n, _)| !names.contains(n));
+        if let Some(t) = doc_type {
+            types.extend(names.iter().map(|n| (n.clone(), t.to_string())));
+        }
+        self.write_types(dir, &types)
+    }
+
+    /// Keeps the type file in step with a rename (`to` = Some) or delete (`to` = None).
+    fn update_type_name(&self, dir: &str, from: &str, to: Option<&str>) -> Result<()> {
+        let mut types = self.read_types(dir)?;
+        let before = types.clone();
+        types = types
+            .into_iter()
+            .filter_map(|(n, t)| if n == from { to.map(|to| (to.to_string(), t)) } else { Some((n, t)) })
+            .collect();
+        if types == before { Ok(()) } else { self.write_types(dir, &types) }
     }
 
     pub fn make_dir(&self, parent: &str, name: &str) -> Result<()> {
@@ -259,13 +324,14 @@ impl Adb {
             "[ -e {d} ] && {{ echo 'Something with that name already exists'; exit 1; }}; mv {s} {d}",
             s = sh_quote(&src),
             d = sh_quote(&dst)
-        ))
-        .map(|_| ())
+        ))?;
+        self.update_type_name(parent, from, Some(to))
     }
 
     pub fn delete(&self, parent: &str, name: &str) -> Result<()> {
         validate_name(name)?;
-        self.run_as(&format!("rm -rf {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
+        self.run_as(&format!("rm -rf {}", sh_quote(&library_path(&join_rel(parent, name)))))?;
+        self.update_type_name(parent, name, None)
     }
 
     /// Copies local files or folders into library folder `dest`.
@@ -367,9 +433,23 @@ pub fn parse_devices(out: &str) -> Vec<Device> {
         .collect()
 }
 
+/// Parses a `.doctypes` file: `type<TAB>name` per line, unknown types ignored.
+pub fn parse_types(out: &str) -> Vec<(String, String)> {
+    out.lines()
+        .filter_map(|l| {
+            let (t, n) = l.split_once('\t')?;
+            (DOC_TYPES.contains(&t) && !n.is_empty()).then(|| (n.to_string(), t.to_string()))
+        })
+        .collect()
+}
+
 pub fn parse_listing(out: &str) -> Vec<RemoteEntry> {
-    let mut entries: Vec<RemoteEntry> = out
-        .lines()
+    // adb may hand back "\r\n" line endings, so split on lines rather than on "\n".
+    let mut lines = out.lines();
+    let files: Vec<&str> = lines.by_ref().take_while(|l| l.trim() != "__TYPES__").collect();
+    let types = parse_types(&lines.collect::<Vec<_>>().join("\n"));
+    let mut entries: Vec<RemoteEntry> = files
+        .into_iter()
         .filter_map(|l| {
             let mut p = l.splitn(4, '|');
             let kind = p.next()?;
@@ -379,7 +459,9 @@ pub fn parse_listing(out: &str) -> Vec<RemoteEntry> {
             if name.starts_with('.') {
                 return None;
             }
-            Some(RemoteEntry { name, is_dir: kind == "d", size, modified })
+            let is_dir = kind == "d";
+            let doc_type = if is_dir { None } else { types.iter().find(|(n, _)| *n == name).map(|(_, t)| t.clone()) };
+            Some(RemoteEntry { name, is_dir, size, modified, doc_type })
         })
         .collect();
     entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -411,6 +493,15 @@ mod tests {
         let e = parse_listing(out);
         assert_eq!(e.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Ease Gill Caverns", "A|pipe.md", "b.pdf"]);
         assert!(e[0].is_dir);
+    }
+
+    #[test]
+    fn listing_with_types() {
+        let out = "f|10|100|b.pdf\r\nf|5|1|c.png\r\n__TYPES__\r\nsurvey\tb.pdf\r\nbogus\tc.png\r\n";
+        let e = parse_listing(out);
+        assert_eq!(e[0].doc_type.as_deref(), Some("survey"));
+        assert_eq!(e[1].doc_type, None);
+        assert_eq!(parse_types("topo\ta\tb.pdf\n"), [("a\tb.pdf".to_string(), "topo".to_string())]);
     }
 
     #[test]
@@ -454,7 +545,13 @@ mod tests {
         let names: Vec<String> = adb.list(dir).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["sub folder", "it's a note.md"]);
 
+        adb.set_types(dir, &["it's a note.md".into()], Some("topo")).unwrap();
         adb.rename(dir, "it's a note.md", "renamed.md").unwrap();
+        let listed = adb.list(dir).unwrap();
+        assert_eq!(listed.iter().find(|e| e.name == "renamed.md").unwrap().doc_type.as_deref(), Some("topo"));
+        adb.set_types(dir, &["renamed.md".into()], None).unwrap();
+        assert!(adb.read_types(dir).unwrap().is_empty());
+        adb.set_types(dir, &["renamed.md".into()], Some("survey")).unwrap();
         assert!(adb.rename(dir, "renamed.md", "sub folder").is_err(), "rename onto existing must fail");
 
         let out = std::env::temp_dir().join("caving_mgr_out");

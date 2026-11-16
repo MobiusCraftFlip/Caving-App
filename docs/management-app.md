@@ -29,7 +29,8 @@ uses that:
 | Operation | Implementation |
 |---|---|
 | List | `run-as … sh -c 'cd files/library/<dir> && for f in *; do printf "type\|size\|mtime\|name"…'` |
-| New folder / rename / delete | `mkdir -p`, `mv` (refuses if the target exists), `rm -rf` |
+| New folder / rename / delete | `mkdir -p`, `mv` (refuses if the target exists), `rm -rf`; renames and deletes also update `.doctypes` |
+| Mark as | Read the folder's `.doctypes`, change the selected names, write it back (`printf … > .doctypes.tmp && mv`), or remove it when empty |
 | Upload | `adb push` each item to `/data/local/tmp/caving_manager/`, `chmod -R a+rX`, then `run-as … cp -r` into the library, then delete the temp dir |
 | Download | `adb exec-out run-as … tar -cf - <names>`, streamed into the `tar` crate and unpacked with `unpack_in` (refuses paths that escape the target folder) |
 

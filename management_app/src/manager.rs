@@ -69,6 +69,8 @@ pub mod qobject {
         #[qinvokable]
         fn download(self: Pin<&mut Manager>, names_json: &QString, folder_url: &QString);
         #[qinvokable]
+        fn mark_entries(self: Pin<&mut Manager>, names_json: &QString, doc_type: &QString);
+        #[qinvokable]
         fn clear_log(self: Pin<&mut Manager>);
     }
 
@@ -205,7 +207,7 @@ impl qobject::Manager {
             Ok(entries) => {
                 let json: Vec<serde_json::Value> = entries
                     .iter()
-                    .map(|e| serde_json::json!({"name": e.name, "dir": e.is_dir, "size": e.size, "modified": e.modified}))
+                    .map(|e| serde_json::json!({"name": e.name, "dir": e.is_dir, "size": e.size, "modified": e.modified, "type": e.doc_type.clone().unwrap_or_default()}))
                     .collect();
                 self.as_mut().set_current_path(QString::from(&path));
                 self.as_mut().set_entries_json(QString::from(&serde_json::Value::Array(json).to_string()));
@@ -448,6 +450,23 @@ impl qobject::Manager {
         self.spawn_job("Downloading from the phone", false, move |adb, _| {
             let n = adb.download(&dir, &names, &dest)?;
             Ok(Outcome::Message(format!("Downloaded {n} file(s) to {}", dest.display())))
+        });
+    }
+
+    /// Marks the named files as "survey", "route" or "topo"; an empty type clears the mark.
+    pub fn mark_entries(self: Pin<&mut Self>, names_json: &QString, doc_type: &QString) {
+        let dir = self.current_path().to_string();
+        let names = parse_names(names_json);
+        let t = doc_type.to_string();
+        self.spawn_job("Marking", true, move |adb, _| {
+            adb.set_types(&dir, &names, if t.is_empty() { None } else { Some(t.as_str()) })?;
+            let what = match t.as_str() {
+                "survey" => "survey",
+                "route" => "route description",
+                "topo" => "rigging topo",
+                _ => "unmarked",
+            };
+            Ok(Outcome::Message(format!("Marked {} item(s) as {what}", names.len())))
         });
     }
 
