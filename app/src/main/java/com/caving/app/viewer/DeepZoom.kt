@@ -3,7 +3,6 @@ package com.caving.app.viewer
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
@@ -140,16 +139,6 @@ private class Detail(val bitmap: Bitmap, val rect: Rect) {
     val pxPerUnit get() = bitmap.width / rect.width().toFloat()
 }
 
-/** The same colour inversion as InvertFilter, for drawing on the platform canvas. */
-private val INVERT = ColorMatrixColorFilter(
-    floatArrayOf(
-        -1f, 0f, 0f, 0f, 255f,
-        0f, -1f, 0f, 0f, 255f,
-        0f, 0f, -1f, 0f, 255f,
-        0f, 0f, 0f, 1f, 0f,
-    )
-)
-
 /**
  * Pinch-zoom viewer for a [DetailSource]. The overview is always drawn; once the view settles,
  * the visible area (plus a margin, so small pans stay sharp) is rendered at screen resolution
@@ -161,7 +150,6 @@ data class ZoomPosition(val scale: Float, val centreX: Float, val centreY: Float
 @Composable
 fun DeepZoomViewer(
     source: DetailSource,
-    invert: Boolean,
     resetKey: Any?,
     initial: ZoomPosition? = null,
     onZoomChanged: (ZoomPosition) -> Unit = {},
@@ -236,7 +224,6 @@ fun DeepZoomViewer(
         }
 
         val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
-        paint.colorFilter = if (invert) INVERT else null
 
         ZoomableBox(
             Modifier.fillMaxSize(),

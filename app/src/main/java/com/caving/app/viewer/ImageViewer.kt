@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.exifinterface.media.ExifInterface
 import com.caving.app.ui.common.CenteredMessage
-import com.caving.app.ui.common.InvertFilter
 import com.caving.app.ui.common.ZoomableBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +29,6 @@ private sealed interface Loaded {
 @Composable
 fun ImageViewer(
     file: File,
-    invert: Boolean,
     initialZoom: ZoomPosition? = null,
     onZoomChanged: (ZoomPosition) -> Unit = {},
 ) {
@@ -45,13 +43,13 @@ fun ImageViewer(
     DisposableEffect(source) { onDispose { source?.close() } }
     when {
         !checked -> Unit
-        source != null -> DeepZoomViewer(source, invert, resetKey = file, initial = initialZoom, onZoomChanged = onZoomChanged)
-        else -> SampledImageViewer(file, invert)
+        source != null -> DeepZoomViewer(source, resetKey = file, initial = initialZoom, onZoomChanged = onZoomChanged)
+        else -> SampledImageViewer(file)
     }
 }
 
 @Composable
-private fun SampledImageViewer(file: File, invert: Boolean) {
+private fun SampledImageViewer(file: File) {
     val state by produceState<Loaded>(Loaded.Loading, file) {
         value = withContext(Dispatchers.IO) {
             decodeSampled(file)?.let { Loaded.Ok(it.asImageBitmap()) } ?: Loaded.Failed
@@ -66,7 +64,6 @@ private fun SampledImageViewer(file: File, invert: Boolean) {
                 contentDescription = file.name,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
-                colorFilter = if (invert) InvertFilter else null,
             )
         }
     }

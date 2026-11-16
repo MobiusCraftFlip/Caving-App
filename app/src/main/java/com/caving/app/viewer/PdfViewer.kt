@@ -130,7 +130,6 @@ private class PdfPageSource(private val doc: PdfDoc, private val index: Int) : D
 @Composable
 fun PdfViewer(
     file: File,
-    invert: Boolean,
     initialPage: Int,
     onPageChanged: (Int) -> Unit,
     /** Zoom to restore, applied to [initialPage] only. */
@@ -153,7 +152,7 @@ fun PdfViewer(
     Box(Modifier.fillMaxSize()) {
         if (source == null) CenteredMessage("Could not render this page.")
         else DeepZoomViewer(
-            source, invert, resetKey = page,
+            source, resetKey = page,
             initial = if (page == startPage) initialZoom else null,
             onZoomChanged = { z -> onZoomChanged(page, z) },
         )

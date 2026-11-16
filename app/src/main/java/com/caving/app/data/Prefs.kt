@@ -48,7 +48,6 @@ class Prefs(private val context: Context) {
         val LAST_ROOT = stringPreferencesKey("last_trip_root")
         val LAST_START = longPreferencesKey("last_trip_start")
         val LAST_END = longPreferencesKey("last_trip_end")
-        val INVERT = booleanPreferencesKey("invert_documents")
         val SMS_QUEUE = stringPreferencesKey("sms_queue")
         val FAVOURITES = stringSetPreferencesKey("favourites")
         fun page(path: String) = intPreferencesKey("page:$path")
@@ -83,13 +82,6 @@ class Prefs(private val context: Context) {
     val lastTrip: Flow<TripRecord?> = ds.data.map {
         val start = it[K.LAST_START] ?: return@map null
         TripRecord(it[K.LAST_ROOT] ?: "", start, it[K.LAST_END] ?: start)
-    }
-
-    /** Show PDFs and images with inverted colours (white paper becomes black, saving OLED power). */
-    val invertDocuments: Flow<Boolean> = ds.data.map { it[K.INVERT] ?: true }
-
-    suspend fun setInvertDocuments(v: Boolean) {
-        ds.edit { it[K.INVERT] = v }
     }
 
     // ---- Favourites (library-relative paths, shown at the top in cave mode) ----

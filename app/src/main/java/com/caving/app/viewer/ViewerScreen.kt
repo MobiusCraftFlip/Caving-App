@@ -44,7 +44,6 @@ fun ViewerScreen(
     val file = container.library.resolve(rel)
     val kind = FileKind.of(file)
     val scope = rememberCoroutineScope()
-    val invert by container.prefs.invertDocuments.collectAsState(initial = true)
     val favourites by container.prefs.favourites.collectAsState(initial = emptySet())
     var textScale by rememberSaveable { mutableFloatStateOf(1f) }
     // Where the document was left: page and zoom. Viewers wait for this so they open there.
@@ -74,10 +73,6 @@ fun ViewerScreen(
                         }
                     }
                     when (kind) {
-                        FileKind.PDF, FileKind.IMAGE -> TextButton(onClick = {
-                            scope.launch { container.prefs.setInvertDocuments(!invert) }
-                        }) { Text(if (invert) "Dark" else "Light") }
-
                         FileKind.MARKDOWN, FileKind.TEXT -> {
                             TextButton(onClick = { textScale = (textScale - 0.15f).coerceAtLeast(0.7f) }) { Text("A-") }
                             TextButton(onClick = { textScale = (textScale + 0.15f).coerceAtMost(2.5f) }) { Text("A+") }
@@ -98,7 +93,7 @@ fun ViewerScreen(
             when (kind) {
                 FileKind.PDF -> saved?.let { (start, zoom) ->
                     PdfViewer(
-                        file, invert, start,
+                        file, start,
                         onPageChanged = { p -> scope.launch { container.prefs.setPage(rel, p) } },
                         initialZoom = zoom?.takeIf { it.page == start }?.let { ZoomPosition(it.scale, it.centreX, it.centreY) },
                         onZoomChanged = ::saveZoom,
@@ -106,7 +101,7 @@ fun ViewerScreen(
                 }
                 FileKind.IMAGE -> saved?.let { (_, zoom) ->
                     ImageViewer(
-                        file, invert,
+                        file,
                         initialZoom = zoom?.let { ZoomPosition(it.scale, it.centreX, it.centreY) },
                         onZoomChanged = { z -> saveZoom(0, z) },
                     )

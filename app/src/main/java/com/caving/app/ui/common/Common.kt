@@ -46,18 +46,6 @@ import com.caving.app.library.DocType
 import com.caving.app.library.FileKind
 import kotlinx.coroutines.delay
 
-/** Inverts colours: white paper becomes black, which uses far less power on OLED screens. */
-val InvertFilter: ColorFilter = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f,
-            0f, -1f, 0f, 0f, 255f,
-            0f, 0f, -1f, 0f, 255f,
-            0f, 0f, 0f, 1f, 0f,
-        )
-    )
-)
-
 /**
  * Pinch to zoom, drag to pan, double tap to toggle zoom. [resetKey] resets the transform
  * (e.g. on page change). [onSettled] fires once panning and zooming stop, so callers can
