@@ -100,7 +100,6 @@ its parents on the back stack. The last summary is also available from the libra
 | Measure | Where |
 |---|---|
 | Pure black theme (OLED pixels off) | `ui/theme/Theme.kt` |
-| Documents shown inverted by default (white paper → black) | `Prefs.invertDocuments`, viewers |
 | No navigation animations | `CaveNav` NavHost transitions = `None` |
 | No services, alarms, jobs, location, sensors | whole app |
 | Radio listeners only while needed | Call/SMS screen open, or SMS queued (see [calls-and-sms.md](calls-and-sms.md)) |

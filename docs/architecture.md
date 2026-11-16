@@ -54,7 +54,7 @@ it through the `context.container` extension:
 | Field | Type | Role |
 |---|---|---|
 | `appScope` | `CoroutineScope` (IO, supervisor) | Work that must outlive a screen: note flush-on-close, broadcast receivers |
-| `prefs` | `Prefs` | Cave state, last trip, favourites, viewer page positions, invert setting, SMS queue |
+| `prefs` | `Prefs` | Cave state, last trip, favourites, viewer page and zoom positions, SMS queue |
 | `library` | `LibraryRepository` | The folder tree of documents and notes |
 | `importer` | `ImportManager` | Storage Access Framework import |
 | `radio` | `RadioStatus` | Aeroplane-mode and cellular-service flows |
@@ -81,7 +81,7 @@ user onto the lock screen.
 ```
               ┌─────────────── Prefs (DataStore "caving") ───────────────┐
               │ caveState · lastTrip · favourites · page:<path> ·        │
-              │ invert_documents · sms_queue (JSON)                      │
+              │ zoom:<path> · sms_queue (JSON)                           │
               └──────────────────────────▲───────────────────────────────┘
                                          │ Flow / suspend edits
  Compose screens ──────────────────────────┼─────────────────────────────────

@@ -87,7 +87,7 @@ favourites follow renamed and moved files.
 
 | Kind | Actions |
 |---|---|
-| PDF / image | **Dark / Light**: invert colours (stored in `Prefs.invertDocuments`, default on) |
+| PDF / image | none: always shown in their real colours |
 | Markdown / text | **A- / A+** text size, **Edit** |
 | any (cave mode) | **Star**: toggle favourite |
 
@@ -121,7 +121,6 @@ DetailSource                        DeepZoomViewer
   detail bitmaps exist at once (the one shown and the one being decoded).
 - A new render is skipped when the current one already covers the visible area sharply enough,
   so small pans inside the margin cost nothing.
-- **Inversion** is a colour matrix applied when drawing; no inverted copy is made.
 
 `ZoomableBox` (`ui/common/Common.kt`) handles the gestures: pinch to zoom around the fingers,
 drag to pan (clamped to the content), double-tap to toggle 3x.
