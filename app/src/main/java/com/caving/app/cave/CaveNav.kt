@@ -76,7 +76,7 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
                     selected = route.startsWith("browse"),
                     onClick = { nav.navigate("browse?path=${enc(rootRel)}") { popUpTo(0); launchSingleTop = true } },
                     icon = { Icon(Icons.Default.Home, null) },
-                    label = { Text("Files") },
+                    label = { Text("Trip") },
                 )
                 NavigationBarItem(
                     selected = route.startsWith("note"),
@@ -122,8 +122,19 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
                     container = container,
                     rootRel = rootRel,
                     rel = rel,
-                    isRoot = rel == rootRel,
-                    onBack = { nav.popBackStack() },
+                    isTripRoot = rel == rootRel,
+                    // Up always goes to the parent folder, so the whole library is reachable.
+                    onUp = {
+                        val parent = container.library.parentOf(rel)
+                        val prev = nav.previousBackStackEntry
+                        if (prev?.destination?.route == "browse?path={path}" && prev.arguments?.getString("path") == parent) {
+                            nav.popBackStack()
+                        } else {
+                            nav.navigate("browse?path=${enc(parent)}") {
+                                popUpTo(e.destination.id) { inclusive = true }
+                            }
+                        }
+                    },
                     onOpenFolder = { nav.navigate("browse?path=${enc(it)}") },
                     onOpenFile = { nav.navigate("view?path=${enc(it)}") },
                 )
@@ -163,8 +174,8 @@ private fun CaveBrowse(
     container: AppContainer,
     rootRel: String,
     rel: String,
-    isRoot: Boolean,
-    onBack: () -> Unit,
+    isTripRoot: Boolean,
+    onUp: () -> Unit,
     onOpenFolder: (String) -> Unit,
     onOpenFile: (String) -> Unit,
 ) {
@@ -172,10 +183,10 @@ private fun CaveBrowse(
     val scope = rememberCoroutineScope()
     val favourites by container.prefs.favourites.collectAsState(initial = emptySet())
     val version by container.library.version.collectAsState()
-    // Favourites inside this trip, pinned at the top of the trip folder.
-    val pinned by produceState(emptyList<Entry>(), favourites, version, isRoot) {
-        value = if (!isRoot) emptyList() else favourites
-            .filter { rootRel.isEmpty() || it == rootRel || it.startsWith("$rootRel/") }
+    // All favourites, pinned at the top of the trip folder and of the library root.
+    val showPinned = isTripRoot || rel.isEmpty()
+    val pinned by produceState(emptyList<Entry>(), favourites, version, showPinned) {
+        value = if (!showPinned) emptyList() else favourites
             .mapNotNull { container.library.entryFor(it) }
             .sortedBy { it.name.lowercase() }
     }
@@ -183,14 +194,19 @@ private fun CaveBrowse(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        if (rel.isEmpty()) "Library" else container.library.nameOf(rel),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column {
+                        Text(
+                            if (rel.isEmpty()) "Library" else container.library.nameOf(rel),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (isTripRoot && rootRel.isNotEmpty()) {
+                            Text("Trip folder", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                 },
                 navigationIcon = {
-                    if (!isRoot) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    if (rel.isNotEmpty()) IconButton(onClick = onUp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Up to parent folder") }
                 },
             )
         },
@@ -224,7 +240,7 @@ private fun CaveBrowse(
                 pinned = pinned,
                 onLongPress = { e -> scope.launch { container.prefs.toggleFavourite(e.relPath) } },
             )
-            if (favourites.isEmpty() && isRoot) {
+            if (favourites.isEmpty() && showPinned) {
                 Text(
                     "Tip: long-press a file, or tap the star while viewing it, to pin it here.",
                     Modifier.padding(16.dp),

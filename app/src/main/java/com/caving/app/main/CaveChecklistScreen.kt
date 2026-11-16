@@ -103,7 +103,7 @@ fun CaveChecklistScreen(
                 body = when {
                     fileCount < 0 -> "Counting files…"
                     fileCount == 0 -> "This folder is empty. Import surveys, topos and descriptions first."
-                    else -> "$fileCount files stored on the phone. Only this folder will be browsable in cave mode."
+                    else -> "$fileCount files stored on the phone. Cave mode opens here; the rest of the library is still reachable."
                 },
             )
 
