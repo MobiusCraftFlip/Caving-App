@@ -1,6 +1,24 @@
 package com.caving.app.viewer
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -54,6 +72,30 @@ fun ViewerScreen(
         container.appScope.launch { container.prefs.setZoom(rel, SavedZoom(page, z.scale, z.centreX, z.centreY)) }
     }
 
+    // Markdown: parsed into blocks, with a Contents menu and the reading position remembered.
+    val blocks by produceState<List<MdBlock>?>(null, rel) {
+        if (kind == FileKind.MARKDOWN) value = withContext(Dispatchers.IO) { parseMarkdown(runCatching { file.readText() }.getOrDefault("")) }
+    }
+    val toc = remember(blocks) { blocks?.let(::tableOfContents).orEmpty() }
+    val listState = rememberLazyListState()
+    var restored by remember(rel) { mutableStateOf(false) }
+    LaunchedEffect(blocks, saved) {
+        val b = blocks ?: return@LaunchedEffect
+        val s = saved ?: return@LaunchedEffect
+        if (!restored) {
+            if (b.isNotEmpty()) listState.scrollToItem(s.first.coerceIn(0, b.size - 1))
+            restored = true
+        }
+    }
+    LaunchedEffect(restored) {
+        if (!restored) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex }.drop(1).collectLatest { i ->
+            delay(500) // only once scrolling has paused: a newer index cancels this one
+            container.prefs.setPage(rel, i)
+        }
+    }
+    var showToc by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -74,9 +116,11 @@ fun ViewerScreen(
                     }
                     when (kind) {
                         FileKind.MARKDOWN, FileKind.TEXT -> {
+                            if (toc.size >= 2) IconButton(onClick = { showToc = true }) { Icon(Icons.AutoMirrored.Filled.List, "Contents") }
                             TextButton(onClick = { textScale = (textScale - 0.15f).coerceAtLeast(0.7f) }) { Text("A-") }
                             TextButton(onClick = { textScale = (textScale + 0.15f).coerceAtMost(2.5f) }) { Text("A+") }
-                            IconButton(onClick = { onEdit(rel) }) { Icon(Icons.Default.Edit, "Edit") }
+                            // Converted documents carry embedded pictures and are far too big to edit as text.
+                            if (file.length() < 256 * 1024) IconButton(onClick = { onEdit(rel) }) { Icon(Icons.Default.Edit, "Edit") }
                         }
 
                         else -> Unit
@@ -106,10 +150,36 @@ fun ViewerScreen(
                         onZoomChanged = { z -> saveZoom(0, z) },
                     )
                 }
-                FileKind.MARKDOWN -> TextViewer(file, markdown = true, textScale = textScale)
+                FileKind.MARKDOWN -> blocks?.let { MarkdownDoc(it, file.parentFile, textScale, listState) }
                 FileKind.TEXT -> TextViewer(file, markdown = false, textScale = textScale)
                 else -> CenteredMessage("This file type can't be shown in the app.")
             }
         }
+    }
+
+    if (showToc) {
+        AlertDialog(
+            onDismissRequest = { showToc = false },
+            title = { Text("Contents") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    items(toc) { e ->
+                        Text(
+                            e.title,
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showToc = false
+                                    scope.launch { listState.scrollToItem(e.index) }
+                                }
+                                .padding(start = ((e.level - 1).coerceAtMost(3) * 16).dp, top = 10.dp, bottom = 10.dp),
+                            style = if (e.level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                            color = if (e.level <= 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showToc = false }) { Text("Close") } },
+        )
     }
 }
