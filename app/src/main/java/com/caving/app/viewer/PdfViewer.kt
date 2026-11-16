@@ -1,0 +1,153 @@
+package com.caving.app.viewer
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import com.caving.app.ui.common.CenteredMessage
+import com.caving.app.ui.common.InvertFilter
+import com.caving.app.ui.common.ZoomableBox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.Closeable
+import java.io.File
+import kotlin.math.sqrt
+
+/** Thread-safe wrapper: PdfRenderer allows only one open page at a time. */
+private class PdfDoc(file: File) : Closeable {
+    private val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    private val renderer = PdfRenderer(pfd)
+    private val lock = Any()
+    private var closed = false
+
+    val pageCount: Int get() = renderer.pageCount
+
+    /** Renders [index] [targetWidth] pixels wide, capped at [maxPixels] in total. */
+    fun render(index: Int, targetWidth: Int, maxPixels: Long = 16_000_000L): Bitmap? = synchronized(lock) {
+        if (closed) return null
+        val page = renderer.openPage(index)
+        try {
+            var w = targetWidth.coerceAtLeast(1)
+            var h = (w.toLong() * page.height / page.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+            val px = w.toLong() * h
+            if (px > maxPixels) {
+                val f = sqrt(maxPixels.toDouble() / px)
+                w = (w * f).toInt().coerceAtLeast(1)
+                h = (h * f).toInt().coerceAtLeast(1)
+            }
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(android.graphics.Color.WHITE)
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bmp
+        } finally {
+            page.close()
+        }
+    }
+
+    override fun close() = synchronized(lock) {
+        if (!closed) {
+            closed = true
+            renderer.close()
+            pfd.close()
+        }
+    }
+}
+
+@Composable
+fun PdfViewer(file: File, invert: Boolean, initialPage: Int, onPageChanged: (Int) -> Unit) {
+    val doc = remember(file) { runCatching { PdfDoc(file) }.getOrNull() }
+    if (doc == null) {
+        CenteredMessage("Could not open this PDF.")
+        return
+    }
+    DisposableEffect(doc) { onDispose { doc.close() } }
+
+    val count = doc.pageCount
+    var page by rememberSaveable(file) { mutableIntStateOf(initialPage.coerceIn(0, (count - 1).coerceAtLeast(0))) }
+    // Resolution multiplier relative to screen width; raised when the user zooms in.
+    var quality by remember(page) { mutableIntStateOf(2) }
+    var bitmap by remember(page) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(page) { onPageChanged(page) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenW = constraints.maxWidth
+        LaunchedEffect(page, quality, screenW) {
+            val bmp = withContext(Dispatchers.IO) { doc.render(page, screenW * quality) }
+            if (bmp != null) bitmap = bmp.asImageBitmap()
+        }
+
+        ZoomableBox(
+            Modifier.fillMaxSize(),
+            resetKey = page,
+            onScaleSettled = { s ->
+                val wanted = when {
+                    s > 4f -> 6
+                    s > 2f -> 4
+                    else -> 2
+                }
+                if (wanted > quality) quality = wanted
+            },
+        ) {
+            bitmap?.let {
+                Image(
+                    bitmap = it,
+                    contentDescription = "Page ${page + 1}",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = if (invert) InvertFilter else null,
+                )
+            }
+        }
+
+        if (count > 1) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalIconButton(onClick = { if (page > 0) page-- }, enabled = page > 0) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous page")
+                }
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    Text("${page + 1} / $count", style = MaterialTheme.typography.titleMedium)
+                }
+                FilledTonalIconButton(onClick = { if (page < count - 1) page++ }, enabled = page < count - 1) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next page")
+                }
+            }
+        }
+    }
+}

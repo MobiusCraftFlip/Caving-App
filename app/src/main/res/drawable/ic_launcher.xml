@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#000000" android:pathData="M0,0h108v108h-108z"/>
+    <!-- cave mouth -->
+    <path android:fillColor="#5D4037" android:pathData="M14,90 C14,50 34,24 54,24 C74,24 94,50 94,90 Z"/>
+    <path android:fillColor="#000000" android:pathData="M32,90 C32,62 42,44 54,44 C66,44 76,62 76,90 Z"/>
+    <!-- headtorch beam -->
+    <path android:fillColor="#FFB74D" android:pathData="M54,52 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0"/>
+</vector>

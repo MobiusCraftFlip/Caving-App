@@ -1,0 +1,229 @@
+package com.caving.app.library
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.caving.app.ui.common.CenteredMessage
+import com.caving.app.ui.common.KindBadge
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Lists one folder of the library. In [editable] mode a long press offers rename / move / delete.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun LibraryBrowser(
+    repo: LibraryRepository,
+    rel: String,
+    editable: Boolean,
+    onOpen: (Entry) -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    onError: (String) -> Unit = {},
+) {
+    val version by repo.version.collectAsState()
+    var entries by remember(rel) { mutableStateOf<List<Entry>?>(null) }
+    LaunchedEffect(rel, version) {
+        entries = runCatching { repo.list(rel) }.getOrDefault(emptyList())
+    }
+
+    var menuFor by remember { mutableStateOf<Entry?>(null) }
+    var renaming by remember { mutableStateOf<Entry?>(null) }
+    var moving by remember { mutableStateOf<Entry?>(null) }
+    var deleting by remember { mutableStateOf<Entry?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun act(block: suspend () -> Unit) {
+        scope.launch { runCatching { block() }.onFailure { onError(it.message ?: "Failed") } }
+    }
+
+    val list = entries ?: return
+    if (list.isEmpty()) {
+        Box(modifier.padding(contentPadding)) {
+            CenteredMessage(if (editable) "Empty folder.\nUse the menu to import files or add a note." else "Empty folder.")
+        }
+        return
+    }
+
+    LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
+        items(list, key = { it.relPath }) { e ->
+            Box {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .combinedClickable(
+                            onClick = { onOpen(e) },
+                            onLongClick = if (editable) ({ menuFor = e }) else null,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    KindBadge(e.kind)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (e.kind != FileKind.FOLDER) {
+                            Text(
+                                formatSize(e.size) + " · " + DATE.format(Date(e.modified)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                DropdownMenu(expanded = menuFor == e, onDismissRequest = { menuFor = null }) {
+                    DropdownMenuItem(text = { Text("Rename") }, onClick = { renaming = e; menuFor = null })
+                    DropdownMenuItem(text = { Text("Move") }, onClick = { moving = e; menuFor = null })
+                    DropdownMenuItem(text = { Text("Delete") }, onClick = { deleting = e; menuFor = null })
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+
+    renaming?.let { e ->
+        TextInputDialog(
+            title = "Rename",
+            initial = e.name,
+            confirm = "Rename",
+            onDismiss = { renaming = null },
+            onConfirm = { name -> renaming = null; act { repo.rename(e.relPath, name) } },
+        )
+    }
+    moving?.let { e ->
+        FolderPickerDialog(
+            repo = repo,
+            title = "Move \"${e.name}\" to…",
+            confirm = "Move here",
+            onDismiss = { moving = null },
+            onPick = { dest -> moving = null; act { repo.move(e.relPath, dest) } },
+        )
+    }
+    deleting?.let { e ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete \"${e.name}\"?") },
+            text = { Text(if (e.kind == FileKind.FOLDER) "The folder and everything in it will be deleted." else "This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; act { repo.delete(e.relPath) } }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun TextInputDialog(
+    title: String,
+    initial: String,
+    confirm: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text.trim()) }, enabled = text.isNotBlank()) { Text(confirm) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun FolderPickerDialog(
+    repo: LibraryRepository,
+    title: String,
+    confirm: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+    startRel: String = "",
+) {
+    var current by remember { mutableStateOf(startRel) }
+    var folders by remember { mutableStateOf<List<Entry>>(emptyList()) }
+    LaunchedEffect(current) { folders = runCatching { repo.listFolders(current) }.getOrDefault(emptyList()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(
+                    "/" + current,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    if (current.isNotEmpty()) {
+                        item {
+                            Text(
+                                "..  (up)",
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { current = repo.parentOf(current) }
+                                    .padding(vertical = 14.dp),
+                            )
+                        }
+                    }
+                    items(folders, key = { it.relPath }) { f ->
+                        Text(
+                            f.name,
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { current = f.relPath }
+                                .padding(vertical = 14.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(current) }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private val DATE = SimpleDateFormat("d MMM yyyy", Locale.UK)
+
+fun formatSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.0f KB".format(bytes / 1024.0)
+    else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+}
