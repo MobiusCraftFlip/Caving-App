@@ -28,7 +28,12 @@ private sealed interface Loaded {
 }
 
 @Composable
-fun ImageViewer(file: File, invert: Boolean) {
+fun ImageViewer(
+    file: File,
+    invert: Boolean,
+    initialZoom: ZoomPosition? = null,
+    onZoomChanged: (ZoomPosition) -> Unit = {},
+) {
     // Deep zoom for anything the region decoder can read (JPEG, PNG, WebP, HEIF); other formats
     // use a single sampled bitmap.
     val region by produceState<Pair<ImageRegionSource?, Boolean>>(null to false, file) {
@@ -40,7 +45,7 @@ fun ImageViewer(file: File, invert: Boolean) {
     DisposableEffect(source) { onDispose { source?.close() } }
     when {
         !checked -> Unit
-        source != null -> DeepZoomViewer(source, invert, resetKey = file)
+        source != null -> DeepZoomViewer(source, invert, resetKey = file, initial = initialZoom, onZoomChanged = onZoomChanged)
         else -> SampledImageViewer(file, invert)
     }
 }

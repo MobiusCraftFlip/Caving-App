@@ -128,7 +128,15 @@ private class PdfPageSource(private val doc: PdfDoc, private val index: Int) : D
 }
 
 @Composable
-fun PdfViewer(file: File, invert: Boolean, initialPage: Int, onPageChanged: (Int) -> Unit) {
+fun PdfViewer(
+    file: File,
+    invert: Boolean,
+    initialPage: Int,
+    onPageChanged: (Int) -> Unit,
+    /** Zoom to restore, applied to [initialPage] only. */
+    initialZoom: ZoomPosition? = null,
+    onZoomChanged: (page: Int, ZoomPosition) -> Unit = { _, _ -> },
+) {
     val doc = remember(file) { runCatching { PdfDoc(file) }.getOrNull() }
     if (doc == null) {
         CenteredMessage("Could not open this PDF.")
@@ -137,13 +145,18 @@ fun PdfViewer(file: File, invert: Boolean, initialPage: Int, onPageChanged: (Int
     DisposableEffect(doc) { onDispose { doc.close() } }
 
     val count = doc.pageCount
-    var page by rememberSaveable(file) { mutableIntStateOf(initialPage.coerceIn(0, (count - 1).coerceAtLeast(0))) }
+    val startPage = initialPage.coerceIn(0, (count - 1).coerceAtLeast(0))
+    var page by rememberSaveable(file) { mutableIntStateOf(startPage) }
     LaunchedEffect(page) { onPageChanged(page) }
     val source = remember(doc, page) { runCatching { PdfPageSource(doc, page) }.getOrNull() }
 
     Box(Modifier.fillMaxSize()) {
         if (source == null) CenteredMessage("Could not render this page.")
-        else DeepZoomViewer(source, invert, resetKey = page)
+        else DeepZoomViewer(
+            source, invert, resetKey = page,
+            initial = if (page == startPage) initialZoom else null,
+            onZoomChanged = { z -> onZoomChanged(page, z) },
+        )
 
         if (count > 1) {
             Row(

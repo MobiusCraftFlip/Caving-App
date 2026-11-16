@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.caving.app.library.DocType
 import com.caving.app.library.FileKind
 import kotlinx.coroutines.delay
 
@@ -67,10 +69,13 @@ fun ZoomableBox(
     resetKey: Any? = null,
     maxScale: Float = 8f,
     onSettled: (scale: Float, offset: Offset) -> Unit = { _, _ -> },
+    /** Transform to start with (e.g. restoring where the user was zoomed to). */
+    initialScale: Float = 1f,
+    initialOffset: Offset = Offset.Zero,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    var scale by remember(resetKey) { mutableFloatStateOf(1f) }
-    var offset by remember(resetKey) { mutableStateOf(Offset.Zero) }
+    var scale by remember(resetKey) { mutableFloatStateOf(initialScale) }
+    var offset by remember(resetKey) { mutableStateOf(initialOffset) }
     var size by remember { mutableStateOf(IntSize.Zero) }
 
     fun clamp(o: Offset, s: Float): Offset {
@@ -142,8 +147,21 @@ fun rememberResumeCount(): Int {
 
 fun Context.hasPermission(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
+/** File-type badge; a marked document shows its type's icon instead of the extension. */
 @Composable
-fun KindBadge(kind: FileKind) {
+fun KindBadge(kind: FileKind, docType: DocType? = null) {
+    if (docType != null) {
+        val color = DocIcons.colorOf(docType)
+        Box(
+            Modifier
+                .size(width = 44.dp, height = 28.dp)
+                .background(color.copy(alpha = 0.18f), RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(DocIcons.of(docType), docType.label, tint = color, modifier = Modifier.size(22.dp))
+        }
+        return
+    }
     val (label, color) = when (kind) {
         FileKind.FOLDER -> "DIR" to Color(0xFF8D6E63)
         FileKind.PDF -> "PDF" to Color(0xFFE57373)

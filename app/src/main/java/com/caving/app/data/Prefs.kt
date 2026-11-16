@@ -18,6 +18,12 @@ private val Context.dataStore by preferencesDataStore(name = "caving")
 
 data class CaveState(val active: Boolean, val rootRel: String, val startedAt: Long)
 
+/**
+ * Where a document was zoomed to: [scale] relative to fit-to-screen, and the point at the centre
+ * of the screen as a fraction of the page or image (so it survives rotating the phone).
+ */
+data class SavedZoom(val page: Int, val scale: Float, val centreX: Float, val centreY: Float)
+
 data class TripRecord(val rootRel: String, val startedAt: Long, val endedAt: Long)
 
 enum class SmsStatus { QUEUED, SENDING, SENT, DELIVERED, FAILED }
@@ -46,6 +52,7 @@ class Prefs(private val context: Context) {
         val SMS_QUEUE = stringPreferencesKey("sms_queue")
         val FAVOURITES = stringSetPreferencesKey("favourites")
         fun page(path: String) = intPreferencesKey("page:$path")
+        fun zoom(path: String) = stringPreferencesKey("zoom:$path")
     }
 
     private val ds get() = context.dataStore
@@ -113,6 +120,17 @@ class Prefs(private val context: Context) {
 
     suspend fun setPage(path: String, page: Int) {
         ds.edit { it[K.page(path)] = page }
+    }
+
+    suspend fun zoomFor(path: String): SavedZoom? = ds.data.first()[K.zoom(path)]?.let { s ->
+        runCatching {
+            val p = s.split('|')
+            SavedZoom(p[0].toInt(), p[1].toFloat(), p[2].toFloat(), p[3].toFloat())
+        }.getOrNull()
+    }
+
+    suspend fun setZoom(path: String, z: SavedZoom) {
+        ds.edit { it[K.zoom(path)] = "${z.page}|${z.scale}|${z.centreX}|${z.centreY}" }
     }
 
     // ---- SMS queue ----

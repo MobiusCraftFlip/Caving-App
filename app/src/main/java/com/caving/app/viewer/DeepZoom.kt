@@ -155,8 +155,17 @@ private val INVERT = ColorMatrixColorFilter(
  * the visible area (plus a margin, so small pans stay sharp) is rendered at screen resolution
  * and drawn on top.
  */
+/** A zoom position independent of screen size: scale over fit, and the centred point as fractions. */
+data class ZoomPosition(val scale: Float, val centreX: Float, val centreY: Float)
+
 @Composable
-fun DeepZoomViewer(source: DetailSource, invert: Boolean, resetKey: Any?) {
+fun DeepZoomViewer(
+    source: DetailSource,
+    invert: Boolean,
+    resetKey: Any?,
+    initial: ZoomPosition? = null,
+    onZoomChanged: (ZoomPosition) -> Unit = {},
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val vw = constraints.maxWidth
         val vh = constraints.maxHeight
@@ -173,8 +182,17 @@ fun DeepZoomViewer(source: DetailSource, invert: Boolean, resetKey: Any?) {
                 source.overview(ceil(source.width * fit * 2).toInt(), ceil(source.height * fit * 2).toInt())
             }
         }
+        // Saved centre point -> offset: the centred layer point is (view centre - offset / scale).
+        val start = remember(source) {
+            initial?.let { z ->
+                val s = z.scale.coerceIn(1f, maxScale)
+                val px = left + z.centreX * source.width * fit
+                val py = top + z.centreY * source.height * fit
+                s to Offset((vw / 2f - px) * s, (vh / 2f - py) * s)
+            } ?: (1f to Offset.Zero)
+        }
         var detail by remember(source) { mutableStateOf<Detail?>(null) }
-        var view by remember(source) { mutableStateOf(1f to Offset.Zero) }
+        var view by remember(source) { mutableStateOf(start) }
 
         LaunchedEffect(source, view, overview, vw, vh) {
             val ov = overview ?: return@LaunchedEffect
@@ -224,7 +242,14 @@ fun DeepZoomViewer(source: DetailSource, invert: Boolean, resetKey: Any?) {
             Modifier.fillMaxSize(),
             resetKey = resetKey,
             maxScale = maxScale,
-            onSettled = { s, o -> view = s to o },
+            initialScale = start.first,
+            initialOffset = start.second,
+            onSettled = { s, o ->
+                view = s to o
+                val cx = (vw / 2f - o.x / s - left) / (source.width * fit)
+                val cy = (vh / 2f - o.y / s - top) / (source.height * fit)
+                onZoomChanged(ZoomPosition(s, cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+            },
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 drawIntoCanvas { c ->

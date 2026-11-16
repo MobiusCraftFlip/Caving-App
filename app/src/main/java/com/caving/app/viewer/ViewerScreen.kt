@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.caving.app.AppContainer
+import com.caving.app.data.SavedZoom
 import com.caving.app.library.FileKind
 import com.caving.app.ui.common.CenteredMessage
 import kotlinx.coroutines.launch
@@ -46,7 +47,13 @@ fun ViewerScreen(
     val invert by container.prefs.invertDocuments.collectAsState(initial = true)
     val favourites by container.prefs.favourites.collectAsState(initial = emptySet())
     var textScale by rememberSaveable { mutableFloatStateOf(1f) }
-    val initialPage by produceState<Int?>(null, rel) { value = container.prefs.pageFor(rel) }
+    // Where the document was left: page and zoom. Viewers wait for this so they open there.
+    val saved by produceState<Pair<Int, SavedZoom?>?>(null, rel) {
+        value = container.prefs.pageFor(rel) to container.prefs.zoomFor(rel)
+    }
+    fun saveZoom(page: Int, z: ZoomPosition) {
+        container.appScope.launch { container.prefs.setZoom(rel, SavedZoom(page, z.scale, z.centreX, z.centreY)) }
+    }
 
     Scaffold(
         topBar = {
@@ -89,10 +96,21 @@ fun ViewerScreen(
                 return@Box
             }
             when (kind) {
-                FileKind.PDF -> initialPage?.let { start ->
-                    PdfViewer(file, invert, start) { p -> scope.launch { container.prefs.setPage(rel, p) } }
+                FileKind.PDF -> saved?.let { (start, zoom) ->
+                    PdfViewer(
+                        file, invert, start,
+                        onPageChanged = { p -> scope.launch { container.prefs.setPage(rel, p) } },
+                        initialZoom = zoom?.takeIf { it.page == start }?.let { ZoomPosition(it.scale, it.centreX, it.centreY) },
+                        onZoomChanged = ::saveZoom,
+                    )
                 }
-                FileKind.IMAGE -> ImageViewer(file, invert)
+                FileKind.IMAGE -> saved?.let { (_, zoom) ->
+                    ImageViewer(
+                        file, invert,
+                        initialZoom = zoom?.let { ZoomPosition(it.scale, it.centreX, it.centreY) },
+                        onZoomChanged = { z -> saveZoom(0, z) },
+                    )
+                }
                 FileKind.MARKDOWN -> TextViewer(file, markdown = true, textScale = textScale)
                 FileKind.TEXT -> TextViewer(file, markdown = false, textScale = textScale)
                 else -> CenteredMessage("This file type can't be shown in the app.")

@@ -79,6 +79,7 @@ fun LibraryBrowser(
     var renaming by remember { mutableStateOf<Entry?>(null) }
     var moving by remember { mutableStateOf<Entry?>(null) }
     var deleting by remember { mutableStateOf<Entry?>(null) }
+    var marking by remember { mutableStateOf<Entry?>(null) }
     val scope = rememberCoroutineScope()
 
     fun act(block: suspend () -> Unit) {
@@ -118,13 +119,13 @@ fun LibraryBrowser(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                KindBadge(e.kind)
+                KindBadge(e.kind, e.docType)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (e.kind != FileKind.FOLDER) {
                         Text(
-                            formatSize(e.size) + " · " + DATE.format(Date(e.modified)),
+                            listOfNotNull(e.docType?.label, formatSize(e.size), DATE.format(Date(e.modified))).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -135,6 +136,9 @@ fun LibraryBrowser(
                 }
             }
             DropdownMenu(expanded = menuFor == e && menuRow == menuKey, onDismissRequest = { menuFor = null }) {
+                if (DocType.canMark(e.kind)) {
+                    DropdownMenuItem(text = { Text("Mark as…") }, onClick = { marking = e; menuFor = null })
+                }
                 DropdownMenuItem(text = { Text("Rename") }, onClick = { renaming = e; menuFor = null })
                 DropdownMenuItem(text = { Text("Move") }, onClick = { moving = e; menuFor = null })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { deleting = e; menuFor = null })
@@ -170,6 +174,14 @@ fun LibraryBrowser(
             onPick = { dest -> moving = null; act { onPathChanged(e.relPath, repo.move(e.relPath, dest)) } },
         )
     }
+    marking?.let { e ->
+        DocTypeDialog(
+            name = e.name,
+            current = e.docType,
+            onDismiss = { marking = null },
+            onPick = { t -> marking = null; act { repo.setDocType(e.relPath, t) } },
+        )
+    }
     deleting?.let { e ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -181,6 +193,34 @@ fun LibraryBrowser(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+/** Choose what a document is: survey, route description, rigging topo, or not marked. */
+@Composable
+fun DocTypeDialog(name: String, current: DocType?, onDismiss: () -> Unit, onPick: (DocType?) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Mark \"$name\" as", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column {
+                (DocType.entries + listOf(null)).forEach { t ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(t) }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (t != null) KindBadge(FileKind.OTHER, t) else Spacer(Modifier.width(44.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Text(t?.label ?: "Not marked", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        if (t == current) Text("✓", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
