@@ -55,7 +55,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaveNav(container: AppContainer, rootRel: String, onCamera: () -> Unit, onExit: () -> Unit) {
+fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExit: () -> Unit) {
     val nav = rememberNavController()
     val scope = rememberCoroutineScope()
     var confirmExit by remember { mutableStateOf(false) }
@@ -77,21 +77,15 @@ fun CaveNav(container: AppContainer, rootRel: String, onCamera: () -> Unit, onEx
                     label = { Text("Files") },
                 )
                 NavigationBarItem(
-                    selected = false,
-                    onClick = onCamera,
-                    icon = { Text("📷") },
-                    label = { Text("Camera") },
-                )
-                NavigationBarItem(
                     selected = route.startsWith("note"),
                     onClick = {
                         scope.launch {
-                            val rel = container.library.newNote(rootRel)
-                            nav.navigate("note?path=${enc(rel)}")
+                            val rel = container.library.tripNote(rootRel, tripStartedAt)
+                            nav.navigate("note?path=${enc(rel)}") { launchSingleTop = true }
                         }
                     },
                     icon = { Icon(Icons.Default.Create, null) },
-                    label = { Text("Note") },
+                    label = { Text("Trip notes") },
                 )
                 NavigationBarItem(
                     selected = route == "comms",

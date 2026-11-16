@@ -8,7 +8,6 @@ import com.caving.app.comms.SmsSender
 import com.caving.app.data.Prefs
 import com.caving.app.library.ImportManager
 import com.caving.app.library.LibraryRepository
-import com.caving.app.trip.PhotoImporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +22,6 @@ class AppContainer(context: Context) {
     val radio = RadioStatus(context)
     val sms = SmsSender(context)
     val contacts = PhoneContacts(context)
-    val photos = PhotoImporter(context, library)
 
     init {
         val root = library.root
@@ -44,8 +42,7 @@ class AppContainer(context: Context) {
 
 **In cave mode**
 - The app shows over the lock screen. Press power and you are straight back in, with no unlock needed. The rest of the phone stays locked.
-- Camera opens the secure camera. Photos stay where the camera saves them until after the trip.
-- Notes are saved automatically into the trip folder.
+- Trip notes: one note file per trip, saved automatically in the trip folder.
 - Call & SMS: search any contact on the phone or type a number. Turn aeroplane mode off from Quick Settings when you need signal. Queued messages send automatically as soon as there is signal.
 - Exiting cave mode needs the phone to be unlocked.
 """

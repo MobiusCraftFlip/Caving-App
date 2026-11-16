@@ -155,6 +155,21 @@ class LibraryRepository(val root: File) {
             relOf(f)
         }
 
+    /**
+     * The single note file for a cave trip, identified by when the trip started. Created on
+     * first use; every later call returns the same file.
+     */
+    suspend fun tripNote(parentRel: String, tripStartedAt: Long): String = withContext(Dispatchers.IO) {
+        val day = SimpleDateFormat("yyyy-MM-dd HHmm", Locale.UK).format(Date(tripStartedAt))
+        val f = File(resolve(parentRel), "Trip notes $day.md")
+        if (!f.exists()) {
+            val header = SimpleDateFormat("EEE d MMM yyyy, HH:mm", Locale.UK).format(Date(tripStartedAt))
+            f.writeText("# Trip notes, $header\n\n")
+            changed()
+        }
+        relOf(f)
+    }
+
     suspend fun readText(rel: String): String = withContext(Dispatchers.IO) { resolve(rel).readText() }
 
     suspend fun writeText(rel: String, text: String) {

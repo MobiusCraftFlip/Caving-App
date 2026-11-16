@@ -92,6 +92,17 @@ class LibraryRepositoryTest {
     }
 
     @Test
+    fun oneTripNotePerTrip() = runBlocking {
+        val a = repo.tripNote("", tripStartedAt = 1_000_000L)
+        repo.writeText(a, "kept")
+        val b = repo.tripNote("", tripStartedAt = 1_000_000L)
+        assertEquals(a, b)
+        assertEquals("kept", repo.readText(b))
+        val other = repo.tripNote("", tripStartedAt = 1_000_000L + 3_600_000L)
+        assertTrue(other != a)
+    }
+
+    @Test
     fun sanitizeStripsIllegalCharacters() {
         assertEquals("a_b_c", LibraryRepository.sanitize("a/b:c"))
         assertEquals("untitled", LibraryRepository.sanitize("..."))

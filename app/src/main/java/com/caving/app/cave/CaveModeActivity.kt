@@ -1,12 +1,9 @@
 package com.caving.app.cave
 
 import android.app.KeyguardManager
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -53,28 +50,11 @@ class CaveModeActivity : ComponentActivity() {
                 CaveNav(
                     container = c,
                     rootRel = rootRel,
-                    onCamera = ::openCamera,
+                    tripStartedAt = state.startedAt,
                     onExit = ::requestExit,
                 )
             }
         }
-    }
-
-    private fun openCamera() {
-        // The secure camera works on top of the lock screen without unlocking.
-        val intents = listOf(
-            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE),
-            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
-        )
-        for (i in intents) {
-            try {
-                startActivity(i)
-                return
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: SecurityException) {
-            }
-        }
-        Toast.makeText(this, "No camera app found", Toast.LENGTH_SHORT).show()
     }
 
     /** Leaving cave mode requires unlocking, so a found or borrowed phone stays protected. */
