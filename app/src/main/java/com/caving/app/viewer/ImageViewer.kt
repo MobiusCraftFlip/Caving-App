@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -28,6 +29,24 @@ private sealed interface Loaded {
 
 @Composable
 fun ImageViewer(file: File, invert: Boolean) {
+    // Deep zoom for anything the region decoder can read; EXIF-rotated photos (small anyway)
+    // and other formats use a single sampled bitmap.
+    val region by produceState<Pair<ImageRegionSource?, Boolean>>(null to false, file) {
+        value = withContext(Dispatchers.IO) {
+            (if (exifRotation(file) == 0f) ImageRegionSource.open(file) else null) to true
+        }
+    }
+    val (source, checked) = region
+    DisposableEffect(source) { onDispose { source?.close() } }
+    when {
+        !checked -> Unit
+        source != null -> DeepZoomViewer(source, invert, resetKey = file)
+        else -> SampledImageViewer(file, invert)
+    }
+}
+
+@Composable
+private fun SampledImageViewer(file: File, invert: Boolean) {
     val state by produceState<Loaded>(Loaded.Loading, file) {
         value = withContext(Dispatchers.IO) {
             decodeSampled(file)?.let { Loaded.Ok(it.asImageBitmap()) } ?: Loaded.Failed
@@ -59,16 +78,18 @@ private fun decodeSampled(file: File, maxDim: Int = 4096, maxPixels: Long = 16_0
     ) sample *= 2
     val bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
 
-    val rotation = runCatching {
-        when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-    }.getOrDefault(0f)
+    val rotation = exifRotation(file)
     if (rotation == 0f) return bmp
     val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rotation) }, true)
     if (rotated != bmp) bmp.recycle()
     return rotated
 }
+
+private fun exifRotation(file: File): Float = runCatching {
+    when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+}.getOrDefault(0f)

@@ -1,12 +1,12 @@
 package com.caving.app.viewer
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,21 +23,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.caving.app.ui.common.CenteredMessage
-import com.caving.app.ui.common.InvertFilter
-import com.caving.app.ui.common.ZoomableBox
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import kotlin.math.sqrt
@@ -64,9 +56,48 @@ private class PdfDoc(file: File) : Closeable {
                 w = (w * f).toInt().coerceAtLeast(1)
                 h = (h * f).toInt().coerceAtLeast(1)
             }
+            // Keep within the GPU texture limit, or the bitmap won't draw at all.
+            if (maxOf(w, h) > 4096) {
+                val f = 4096.0 / maxOf(w, h)
+                w = (w * f).toInt().coerceAtLeast(1)
+                h = (h * f).toInt().coerceAtLeast(1)
+            }
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bmp.eraseColor(android.graphics.Color.WHITE)
             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bmp
+        } finally {
+            page.close()
+        }
+    }
+
+    private val sizes = arrayOfNulls<Pair<Int, Int>>(renderer.pageCount)
+
+    /** Page size in PDF points. */
+    fun pageSize(index: Int): Pair<Int, Int> = synchronized(lock) {
+        sizes[index] ?: run {
+            if (closed) return 0 to 0
+            val page = renderer.openPage(index)
+            try {
+                (page.width to page.height).also { sizes[index] = it }
+            } finally {
+                page.close()
+            }
+        }
+    }
+
+    /** Renders region [r] (in points) of page [index] into a [w] x [h] bitmap. */
+    fun renderRegion(index: Int, r: Rect, w: Int, h: Int): Bitmap? = synchronized(lock) {
+        if (closed) return null
+        val page = renderer.openPage(index)
+        try {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(android.graphics.Color.WHITE)
+            val m = Matrix().apply {
+                setTranslate(-r.left.toFloat(), -r.top.toFloat())
+                postScale(w / r.width().toFloat(), h / r.height().toFloat())
+            }
+            page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bmp
         } finally {
             page.close()
@@ -82,6 +113,20 @@ private class PdfDoc(file: File) : Closeable {
     }
 }
 
+/** One PDF page as a [DetailSource]: vector content, so it is re-rendered sharp at any zoom. */
+private class PdfPageSource(private val doc: PdfDoc, private val index: Int) : DetailSource {
+    private val size = doc.pageSize(index)
+    override val width = size.first
+    override val height = size.second
+
+    /** 8 screen pixels per point (about 580 dpi), enough for scanned sheets embedded in PDFs. */
+    override val maxPxPerUnit = 8f
+
+    override fun overview(w: Int, h: Int): Bitmap? = doc.render(index, w)
+
+    override fun region(r: Rect, w: Int, h: Int): Bitmap? = doc.renderRegion(index, r, w, h)
+}
+
 @Composable
 fun PdfViewer(file: File, invert: Boolean, initialPage: Int, onPageChanged: (Int) -> Unit) {
     val doc = remember(file) { runCatching { PdfDoc(file) }.getOrNull() }
@@ -93,41 +138,12 @@ fun PdfViewer(file: File, invert: Boolean, initialPage: Int, onPageChanged: (Int
 
     val count = doc.pageCount
     var page by rememberSaveable(file) { mutableIntStateOf(initialPage.coerceIn(0, (count - 1).coerceAtLeast(0))) }
-    // Resolution multiplier relative to screen width; raised when the user zooms in.
-    var quality by remember(page) { mutableIntStateOf(2) }
-    var bitmap by remember(page) { mutableStateOf<ImageBitmap?>(null) }
-
     LaunchedEffect(page) { onPageChanged(page) }
+    val source = remember(doc, page) { runCatching { PdfPageSource(doc, page) }.getOrNull() }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenW = constraints.maxWidth
-        LaunchedEffect(page, quality, screenW) {
-            val bmp = withContext(Dispatchers.IO) { doc.render(page, screenW * quality) }
-            if (bmp != null) bitmap = bmp.asImageBitmap()
-        }
-
-        ZoomableBox(
-            Modifier.fillMaxSize(),
-            resetKey = page,
-            onScaleSettled = { s ->
-                val wanted = when {
-                    s > 4f -> 6
-                    s > 2f -> 4
-                    else -> 2
-                }
-                if (wanted > quality) quality = wanted
-            },
-        ) {
-            bitmap?.let {
-                Image(
-                    bitmap = it,
-                    contentDescription = "Page ${page + 1}",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                    colorFilter = if (invert) InvertFilter else null,
-                )
-            }
-        }
+    Box(Modifier.fillMaxSize()) {
+        if (source == null) CenteredMessage("Could not render this page.")
+        else DeepZoomViewer(source, invert, resetKey = page)
 
         if (count > 1) {
             Row(

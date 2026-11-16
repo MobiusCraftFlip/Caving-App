@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,15 +58,15 @@ val InvertFilter: ColorFilter = ColorFilter.colorMatrix(
 
 /**
  * Pinch to zoom, drag to pan, double tap to toggle zoom. [resetKey] resets the transform
- * (e.g. on page change). [onScaleSettled] fires once zooming stops, so callers can re-render
- * at higher resolution.
+ * (e.g. on page change). [onSettled] fires once panning and zooming stop, so callers can
+ * render the visible area at higher resolution.
  */
 @Composable
 fun ZoomableBox(
     modifier: Modifier = Modifier,
     resetKey: Any? = null,
     maxScale: Float = 8f,
-    onScaleSettled: (Float) -> Unit = {},
+    onSettled: (scale: Float, offset: Offset) -> Unit = { _, _ -> },
     content: @Composable BoxScope.() -> Unit,
 ) {
     var scale by remember(resetKey) { mutableFloatStateOf(1f) }
@@ -78,9 +79,10 @@ fun ZoomableBox(
         return Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
     }
 
-    LaunchedEffect(scale) {
-        delay(350)
-        onScaleSettled(scale)
+    val settled by rememberUpdatedState(onSettled)
+    LaunchedEffect(scale, offset) {
+        delay(250)
+        settled(scale, offset)
     }
 
     Box(
@@ -93,7 +95,7 @@ fun ZoomableBox(
                         scale = 1f
                         offset = Offset.Zero
                     } else {
-                        val target = 3f
+                        val target = 3f.coerceAtMost(maxScale)
                         val c = tap - Offset(size.width / 2f, size.height / 2f)
                         offset = clamp(c - c * target, target)
                         scale = target
