@@ -43,8 +43,12 @@ With the **device admin** permission (granted from the checklist, *Screen auto-o
 |---|---|
 | Woken, never touched | 15 s (`ScreenOff.WAKE_SECONDS`) |
 | After the last touch | the chosen time: 30 s, 1 min (default) or 2 min; or never |
-| Keyboard open (typing a note) | postponed: keyboard taps go to the keyboard's window, not the app's |
+| Touched, but nothing happening (taps in a pocket) | 1 min after the last real use (`ScreenOff.AIMLESS_SECONDS`) |
+| Typing | counts as use: the note editor and Call & SMS fields report each change |
 
+- "Real use" means a finger moving more than a short distance (scroll, pan), a second finger 
+  (pinch), moving to another screen, or typing. Movement is spotted once for the whole window in 
+  `dispatchTouchEvent`; navigation and typing are reported through `LocalUserActivity`.
 - Touches are detected with `Activity.onUserInteraction()`. The timer only runs while the activity
   is resumed (screen on, app in front), so it costs nothing otherwise.
 - The admin uses only the `force-lock` policy (`res/xml/device_admin.xml`).

@@ -6,12 +6,14 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.caving.app.MainActivity
@@ -21,6 +23,7 @@ import com.caving.app.ui.theme.CaveTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.math.hypot
 
 /**
  * Cave mode. Shown over the lock screen, so pressing power brings you straight back here
@@ -31,12 +34,25 @@ class CaveModeActivity : ComponentActivity() {
 
     // ---- Idle screen-off ----
     // A show-when-locked app gets the full system screen timeout, while the lock screen turns
-    // off after ~10 s. With the device-admin permission, cave mode turns the screen off itself.
+    // off after ~10 s. With the device-admin permission, cave mode turns the screen off itself:
+    //  - woken and never touched:           after ScreenOff.WAKE_SECONDS
+    //  - after the last touch:              after idleSeconds (the checklist setting)
+    //  - touched, but nothing happening:    ScreenOff.AIMLESS_SECONDS after the last real activity
+    //    (scroll, pan, zoom, navigation or typing), so taps in a pocket can't keep it on.
     private val handler = Handler(Looper.getMainLooper())
-    private val screenOffTask = Runnable { idleTimeout() }
+    private val screenOffTask = Runnable { ScreenOff.now(this) }
     private var idleSeconds = 60
     private var screenOffAllowed = false
+    private var wokeAt = 0L
+    private var lastTouch = 0L
+    private var lastActivity = 0L
     private var touchedSinceWake = false
+    /** Touched since the last real activity: those touches haven't done anything (yet). */
+    private var aimlessTouch = false
+    private var downX = 0f
+    private var downY = 0f
+    private var gestureCounted = false
+    private val moveSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop * 2f }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,13 +83,15 @@ class CaveModeActivity : ComponentActivity() {
 
         val rootRel = if (c.library.exists(state.rootRel)) state.rootRel else ""
         setContent {
-            CaveTheme {
-                CaveNav(
-                    container = c,
-                    rootRel = rootRel,
-                    tripStartedAt = state.startedAt,
-                    onExit = ::requestExit,
-                )
+            CompositionLocalProvider(LocalUserActivity provides ::userActivity) {
+                CaveTheme {
+                    CaveNav(
+                        container = c,
+                        rootRel = rootRel,
+                        tripStartedAt = state.startedAt,
+                        onExit = ::requestExit,
+                    )
+                }
             }
         }
     }
@@ -82,7 +100,11 @@ class CaveModeActivity : ComponentActivity() {
         super.onResume()
         // Resumed = the screen was just woken (or we came back from another screen).
         screenOffAllowed = ScreenOff.isAllowed(this)
+        val now = SystemClock.elapsedRealtime()
+        wokeAt = now
+        lastActivity = now
         touchedSinceWake = false
+        aimlessTouch = false
         scheduleScreenOff()
     }
 
@@ -91,28 +113,52 @@ class CaveModeActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /** Called for every touch-down (and key press) anywhere in the activity's window. */
     override fun onUserInteraction() {
         super.onUserInteraction()
+        lastTouch = SystemClock.elapsedRealtime()
         touchedSinceWake = true
+        aimlessTouch = true
+        scheduleScreenOff()
+    }
+
+    /** Spots real gestures app-wide: a finger moving (scroll, pan) or a second finger (pinch). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                gestureCounted = false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> countGesture()
+            MotionEvent.ACTION_MOVE ->
+                if (!gestureCounted && hypot(ev.x - downX, ev.y - downY) > moveSlop) countGesture()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun countGesture() {
+        gestureCounted = true
+        userActivity()
+    }
+
+    /** Real use: a gesture here, or navigation and typing reported by the UI. */
+    private fun userActivity() {
+        val now = SystemClock.elapsedRealtime()
+        lastActivity = now
+        lastTouch = now
+        touchedSinceWake = true
+        aimlessTouch = false
         scheduleScreenOff()
     }
 
     private fun scheduleScreenOff() {
         handler.removeCallbacks(screenOffTask)
         if (!screenOffAllowed || idleSeconds <= 0 || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        val seconds = if (touchedSinceWake) idleSeconds else minOf(ScreenOff.WAKE_SECONDS, idleSeconds)
-        handler.postDelayed(screenOffTask, seconds * 1000L)
-    }
-
-    private fun idleTimeout() {
-        // Typing on the keyboard goes to the keyboard's window, not ours, so it never counts as
-        // a touch here. Don't switch off mid-note; check again later.
-        val typing = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        if (typing) {
-            handler.postDelayed(screenOffTask, idleSeconds * 1000L)
-            return
-        }
-        ScreenOff.now(this)
+        var deadline = if (touchedSinceWake) lastTouch + idleSeconds * 1000L
+        else wokeAt + minOf(ScreenOff.WAKE_SECONDS, idleSeconds) * 1000L
+        if (aimlessTouch) deadline = minOf(deadline, lastActivity + ScreenOff.AIMLESS_SECONDS * 1000L)
+        handler.postDelayed(screenOffTask, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
     }
 
     /** Leaving cave mode requires unlocking, so a found or borrowed phone stays protected. */

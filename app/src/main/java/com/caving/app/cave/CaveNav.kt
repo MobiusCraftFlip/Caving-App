@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,9 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
     var confirmExit by remember { mutableStateOf(false) }
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route.orEmpty()
+    // Moving between screens is real use, so the idle screen-off timer starts again.
+    val userActivity = LocalUserActivity.current
+    LaunchedEffect(backStack?.id) { if (backStack != null) userActivity() }
     val pathArg = listOf(navArgument("path") { type = NavType.StringType; defaultValue = rootRel })
     fun enc(s: String) = Uri.encode(s)
 

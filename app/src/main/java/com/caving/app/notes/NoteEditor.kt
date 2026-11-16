@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.caving.app.AppContainer
+import com.caving.app.cave.LocalUserActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -46,6 +47,7 @@ import java.util.Locale
 @Composable
 fun NoteEditor(container: AppContainer, rel: String, onBack: () -> Unit) {
     val repo = container.library
+    val userActivity = LocalUserActivity.current
     var value by remember(rel) { mutableStateOf<TextFieldValue?>(null) }
     var savedText by remember(rel) { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("") }
@@ -113,6 +115,7 @@ fun NoteEditor(container: AppContainer, rel: String, onBack: () -> Unit) {
                         val start = v.selection.min
                         val newText = v.text.substring(0, start) + stamp + v.text.substring(v.selection.max)
                         value = TextFieldValue(newText, TextRange(start + stamp.length))
+                        userActivity()
                     }) { Text("+ Time") }
                 },
             )
@@ -121,7 +124,10 @@ fun NoteEditor(container: AppContainer, rel: String, onBack: () -> Unit) {
         val v = value ?: return@Scaffold
         OutlinedTextField(
             value = v,
-            onValueChange = { value = it },
+            onValueChange = {
+                if (it.text != value?.text) userActivity() // typing counts as use in cave mode
+                value = it
+            },
             modifier = Modifier
                 .padding(padding)
                 .imePadding()

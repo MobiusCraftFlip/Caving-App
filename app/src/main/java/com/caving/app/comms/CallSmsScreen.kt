@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caving.app.AppContainer
+import com.caving.app.cave.LocalUserActivity
 import com.caving.app.data.QueuedSms
 import com.caving.app.data.SmsStatus
 import com.caving.app.ui.common.hasPermission
@@ -66,6 +67,7 @@ private val PHONE_LIKE = Regex("""^\+?[0-9 ()-]{3,}$""")
 fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val userActivity = LocalUserActivity.current
     // Radio listeners live only while this screen is shown.
     val radio by container.radio.state().collectAsState(
         initial = RadioState(container.radio.isAirplaneOn(), false, 0)
@@ -154,7 +156,7 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
             } else {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = { query = it },
+                    onValueChange = { query = it; userActivity() },
                     label = { Text(if (contactsAllowed) "Search contacts or type a number" else "Phone number") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -198,7 +200,7 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
             Text("Message", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             OutlinedTextField(
                 value = body,
-                onValueChange = { body = it },
+                onValueChange = { body = it; userActivity() },
                 label = { Text("Text message") },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),

@@ -5,6 +5,13 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.staticCompositionLocalOf
+
+/**
+ * Report real use (navigating, typing) from the UI so cave mode doesn't turn the screen off.
+ * Scrolling, panning and zooming are detected automatically. Does nothing outside cave mode.
+ */
+val LocalUserActivity = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * Device admin used for one thing only: turning the screen off ("force-lock") when cave mode
@@ -16,6 +23,9 @@ class ScreenOffAdmin : DeviceAdminReceiver()
 object ScreenOff {
     /** Woken but never touched (e.g. in a pocket): turn off as quickly as the lock screen would. */
     const val WAKE_SECONDS = 15
+
+    /** Touched but nothing actually happening (taps in a pocket): off this long after the last real use. */
+    const val AIMLESS_SECONDS = 60
 
     /** Choices offered on the checklist; 0 = never. */
     val CHOICES = listOf(0, 30, 60, 120)
