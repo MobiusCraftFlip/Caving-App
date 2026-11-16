@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Post-trip photo import -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -45,6 +47,10 @@
 
         <receiver
             android:name=".comms.SmsResultReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".cave.CaveNotificationReceiver"
             android:exported="false" />
 
         <provider

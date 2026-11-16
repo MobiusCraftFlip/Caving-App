@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.provider.MediaStore
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -42,13 +41,9 @@ class CaveModeActivity : ComponentActivity() {
 
         enableEdgeToEdge(SystemBarStyle.dark(Color.BLACK), SystemBarStyle.dark(Color.BLACK))
 
-        lifecycleScope.launch {
-            c.prefs.brightness.collect { b ->
-                window.attributes = window.attributes.apply {
-                    screenBrightness = if (b < 0f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else b
-                }
-            }
-        }
+        // Lets the user get back in from the lock screen if they leave the app.
+        CaveNotification.show(applicationContext)
+
         // Sends queued SMS as soon as there is signal; idle (no listeners) when the queue is empty.
         lifecycleScope.launch { SmsQueueProcessor(c.prefs, c.radio, c.sms).run() }
 
@@ -98,6 +93,7 @@ class CaveModeActivity : ComponentActivity() {
         val c = container
         lifecycleScope.launch {
             c.prefs.endCave()
+            CaveNotification.cancel(applicationContext)
             startActivity(
                 Intent(this@CaveModeActivity, MainActivity::class.java)
                     .putExtra(MainActivity.EXTRA_SHOW_SUMMARY, true)

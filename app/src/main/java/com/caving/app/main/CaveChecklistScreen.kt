@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -28,16 +27,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,14 +46,16 @@ import androidx.compose.ui.unit.dp
 import com.caving.app.AppContainer
 import com.caving.app.ui.common.hasPermission
 import com.caving.app.ui.common.rememberResumeCount
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-private val COMMS_PERMISSIONS = arrayOf(
-    Manifest.permission.CALL_PHONE,
-    Manifest.permission.SEND_SMS,
-    Manifest.permission.READ_PHONE_STATE,
-)
+private val COMMS_PERMISSIONS = buildList {
+    add(Manifest.permission.CALL_PHONE)
+    add(Manifest.permission.SEND_SMS)
+    add(Manifest.permission.READ_PHONE_STATE)
+    add(Manifest.permission.READ_CONTACTS)
+    // The lock-screen notification is how you get back into cave mode without unlocking.
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+}.toTypedArray()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +63,6 @@ fun CaveChecklistScreen(
     container: AppContainer,
     rel: String,
     onBack: () -> Unit,
-    onContacts: () -> Unit,
     onStart: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -75,7 +71,6 @@ fun CaveChecklistScreen(
     val resume = rememberResumeCount()
 
     val airplane by container.radio.airplaneMode().collectAsState(initial = container.radio.isAirplaneOn())
-    val contacts by container.prefs.contacts.collectAsState(initial = emptyList())
     var fileCount by remember { mutableIntStateOf(-1) }
     LaunchedEffect(rel) { fileCount = container.library.countFiles(rel) }
 
@@ -86,24 +81,6 @@ fun CaveChecklistScreen(
     }
 
     var lockTileChecked by remember { mutableStateOf(false) }
-
-    // Brightness: preview it live on this window, restore on leave.
-    var useSystemBrightness by remember { mutableStateOf(false) }
-    var brightness by remember { mutableFloatStateOf(0.15f) }
-    LaunchedEffect(Unit) {
-        val b = container.prefs.brightness.first()
-        useSystemBrightness = b < 0f
-        if (b >= 0f) brightness = b
-    }
-    DisposableEffect(useSystemBrightness, brightness) {
-        val w = activity.window
-        w.attributes = w.attributes.apply {
-            screenBrightness = if (useSystemBrightness) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else brightness
-        }
-        onDispose {
-            w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        }
-    }
 
     Scaffold(
         topBar = {
@@ -132,18 +109,10 @@ fun CaveChecklistScreen(
 
             Item(
                 ok = permsGranted,
-                title = "Phone & SMS permissions",
-                body = if (permsGranted) "Granted." else "Needed to call, text and detect signal from the lock screen.",
+                title = "Permissions",
+                body = if (permsGranted) "Granted." else "Needed for the lock-screen notification (to get back into the app without unlocking), and to call, text, search contacts and detect signal.",
             ) {
                 if (!permsGranted) OutlinedButton(onClick = { permLauncher.launch(COMMS_PERMISSIONS) }) { Text("Grant") }
-            }
-
-            Item(
-                ok = contacts.isNotEmpty(),
-                title = "Call-out contacts",
-                body = if (contacts.isEmpty()) "None saved. You can still type a number." else contacts.joinToString { it.name },
-            ) {
-                OutlinedButton(onClick = onContacts) { Text("Edit") }
             }
 
             Item(
@@ -159,32 +128,19 @@ fun CaveChecklistScreen(
 
             Item(
                 ok = lockTileChecked,
-                title = "Check Quick Settings works on the lock screen",
-                body = "Lock the phone, swipe down, and check the Aeroplane tile works without unlocking. " +
-                    "On Samsung, turn off Settings > Lock screen > Secure lock settings > \"Lock network and security\".",
+                title = "Check the lock screen",
+                body = "Lock the phone and swipe down. You should see the \"Cave mode is on\" notification " +
+                    "(tap it to get back in), and the Aeroplane tile should work without unlocking. " +
+                    "On Samsung: Settings > Notifications > Lock screen notifications must be on, and " +
+                    "Settings > Lock screen > Secure lock settings > \"Lock network and security\" must be off.",
             ) {
                 Checkbox(checked = lockTileChecked, onCheckedChange = { lockTileChecked = it })
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Screen brightness in cave mode", style = MaterialTheme.typography.titleMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use system brightness", Modifier.weight(1f))
-                        Switch(checked = useSystemBrightness, onCheckedChange = { useSystemBrightness = it })
-                    }
-                    if (!useSystemBrightness) {
-                        Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 0.01f..1f)
-                        Text("${(brightness * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
             }
 
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = {
                     scope.launch {
-                        container.prefs.setBrightness(if (useSystemBrightness) -1f else brightness)
                         container.prefs.startCave(rel)
                         onStart()
                     }

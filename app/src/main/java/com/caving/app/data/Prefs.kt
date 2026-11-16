@@ -3,7 +3,6 @@ package com.caving.app.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -20,14 +19,14 @@ data class CaveState(val active: Boolean, val rootRel: String, val startedAt: Lo
 
 data class TripRecord(val rootRel: String, val startedAt: Long, val endedAt: Long)
 
-data class Contact(val name: String, val number: String)
-
 enum class SmsStatus { QUEUED, SENDING, SENT, DELIVERED, FAILED }
 
 data class QueuedSms(
     val id: Long,
     val number: String,
     val body: String,
+    /** Contact name for display, if the number came from the address book. */
+    val name: String = "",
     val status: SmsStatus,
     val attempts: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
@@ -42,10 +41,7 @@ class Prefs(private val context: Context) {
         val LAST_ROOT = stringPreferencesKey("last_trip_root")
         val LAST_START = longPreferencesKey("last_trip_start")
         val LAST_END = longPreferencesKey("last_trip_end")
-        val BRIGHTNESS = floatPreferencesKey("cave_brightness")
         val INVERT = booleanPreferencesKey("invert_documents")
-        val CONTACTS = stringPreferencesKey("contacts")
-        val TEMPLATES = stringPreferencesKey("sms_templates")
         val SMS_QUEUE = stringPreferencesKey("sms_queue")
         fun page(path: String) = intPreferencesKey("page:$path")
     }
@@ -80,13 +76,6 @@ class Prefs(private val context: Context) {
         TripRecord(it[K.LAST_ROOT] ?: "", start, it[K.LAST_END] ?: start)
     }
 
-    /** Screen brightness in cave mode, 0..1; negative means "use system brightness". */
-    val brightness: Flow<Float> = ds.data.map { it[K.BRIGHTNESS] ?: 0.15f }
-
-    suspend fun setBrightness(v: Float) {
-        ds.edit { it[K.BRIGHTNESS] = v }
-    }
-
     /** Show PDFs and images with inverted colours (white paper becomes black, saving OLED power). */
     val invertDocuments: Flow<Boolean> = ds.data.map { it[K.INVERT] ?: true }
 
@@ -102,29 +91,12 @@ class Prefs(private val context: Context) {
         ds.edit { it[K.page(path)] = page }
     }
 
-    // ---- Contacts & templates ----
-
-    val contacts: Flow<List<Contact>> = ds.data.map { decodeContacts(it[K.CONTACTS]) }
-
-    suspend fun setContacts(list: List<Contact>) {
-        ds.edit { it[K.CONTACTS] = encodeContacts(list) }
-    }
-
-    val templates: Flow<List<String>> = ds.data.map { p ->
-        p[K.TEMPLATES]?.let { s -> JSONArray(s).let { a -> List(a.length()) { a.getString(it) } } }
-            ?: DEFAULT_TEMPLATES
-    }
-
-    suspend fun setTemplates(list: List<String>) {
-        ds.edit { it[K.TEMPLATES] = JSONArray(list).toString() }
-    }
-
     // ---- SMS queue ----
 
     val smsQueue: Flow<List<QueuedSms>> = ds.data.map { decodeQueue(it[K.SMS_QUEUE]) }
 
-    suspend fun enqueueSms(number: String, body: String) {
-        editQueue { it + QueuedSms(System.currentTimeMillis(), number, body, SmsStatus.QUEUED) }
+    suspend fun enqueueSms(number: String, body: String, name: String = "") {
+        editQueue { it + QueuedSms(id = System.currentTimeMillis(), number = number, body = body, name = name, status = SmsStatus.QUEUED) }
     }
 
     suspend fun updateSms(id: Long, transform: (QueuedSms) -> QueuedSms) {
@@ -162,27 +134,11 @@ class Prefs(private val context: Context) {
     }
 
     companion object {
-        val DEFAULT_TEMPLATES = listOf(
-            "Out of the cave safe, all OK.",
-            "Running late but all OK. Will update when out.",
-            "Need assistance. Call me back.",
-        )
-
-        private fun encodeContacts(list: List<Contact>) = JSONArray().apply {
-            list.forEach { put(JSONObject().put("name", it.name).put("number", it.number)) }
-        }.toString()
-
-        private fun decodeContacts(s: String?): List<Contact> {
-            if (s.isNullOrEmpty()) return emptyList()
-            val a = JSONArray(s)
-            return List(a.length()) { a.getJSONObject(it).let { o -> Contact(o.getString("name"), o.getString("number")) } }
-        }
-
         private fun encodeQueue(list: List<QueuedSms>) = JSONArray().apply {
             list.forEach {
                 put(
                     JSONObject()
-                        .put("id", it.id).put("number", it.number).put("body", it.body)
+                        .put("id", it.id).put("number", it.number).put("body", it.body).put("name", it.name)
                         .put("status", it.status.name).put("attempts", it.attempts).put("createdAt", it.createdAt)
                 )
             }
@@ -197,6 +153,7 @@ class Prefs(private val context: Context) {
                     id = o.getLong("id"),
                     number = o.getString("number"),
                     body = o.getString("body"),
+                    name = o.optString("name", ""),
                     status = runCatching { SmsStatus.valueOf(o.getString("status")) }.getOrDefault(SmsStatus.FAILED),
                     attempts = o.optInt("attempts", 0),
                     createdAt = o.optLong("createdAt", 0L),

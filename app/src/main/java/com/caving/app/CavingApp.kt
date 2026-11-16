@@ -2,6 +2,7 @@ package com.caving.app
 
 import android.app.Application
 import android.content.Context
+import com.caving.app.comms.PhoneContacts
 import com.caving.app.comms.RadioStatus
 import com.caving.app.comms.SmsSender
 import com.caving.app.data.Prefs
@@ -21,6 +22,7 @@ class AppContainer(context: Context) {
     val importer = ImportManager(context, library)
     val radio = RadioStatus(context)
     val sms = SmsSender(context)
+    val contacts = PhoneContacts(context)
     val photos = PhotoImporter(context, library)
 
     init {
@@ -38,14 +40,13 @@ class AppContainer(context: Context) {
 **Before the trip**
 1. Create a folder for the cave or trip (menu > New folder).
 2. Import surveys, rigging topos and route descriptions (menu > Import files). Google Drive appears in the file picker when the Drive app is installed.
-3. Add call-out contacts under menu > Contacts & SMS.
-4. Open the folder and tap **Enter cave mode**.
+3. Open the folder and tap **Enter cave mode**.
 
 **In cave mode**
 - The app shows over the lock screen. Press power and you are straight back in, with no unlock needed. The rest of the phone stays locked.
 - Camera opens the secure camera. Photos stay where the camera saves them until after the trip.
 - Notes are saved automatically into the trip folder.
-- Call & SMS: turn aeroplane mode off from Quick Settings when you need signal. Queued messages send automatically as soon as there is signal.
+- Call & SMS: search any contact on the phone or type a number. Turn aeroplane mode off from Quick Settings when you need signal. Queued messages send automatically as soon as there is signal.
 - Exiting cave mode needs the phone to be unlocked.
 """
     }

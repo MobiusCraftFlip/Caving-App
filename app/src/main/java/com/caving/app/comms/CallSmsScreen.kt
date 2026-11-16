@@ -4,10 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,12 +14,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,21 +46,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.caving.app.AppContainer
-import com.caving.app.data.Prefs
 import com.caving.app.data.QueuedSms
 import com.caving.app.data.SmsStatus
 import com.caving.app.ui.common.hasPermission
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val PHONE_LIKE = Regex("""^\+?[0-9 ()-]{3,}$""")
 
 /**
  * Manual calls and texts from cave mode. The app can't switch aeroplane mode itself, so it
  * guides the user to Quick Settings, waits for signal, and sends queued texts automatically.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -71,11 +70,21 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
     val radio by container.radio.state().collectAsState(
         initial = RadioState(container.radio.isAirplaneOn(), null, 0)
     )
-    val contacts by container.prefs.contacts.collectAsState(initial = emptyList())
-    val templates by container.prefs.templates.collectAsState(initial = Prefs.DEFAULT_TEMPLATES)
     val queue by container.prefs.smsQueue.collectAsState(initial = emptyList())
 
-    var number by rememberSaveable { mutableStateOf("") }
+    // Recipient: either a contact picked from the address book, or a number typed straight in.
+    var query by rememberSaveable { mutableStateOf("") }
+    var pickedName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickedNumber by rememberSaveable { mutableStateOf("") }
+    val typedNumber = query.trim().takeIf { PHONE_LIKE.matches(it) }.orEmpty()
+    val number = if (pickedName != null) pickedNumber else typedNumber
+    val contactsAllowed = container.contacts.hasPermission()
+    val results by produceState(emptyList<PhoneContact>(), query, pickedName) {
+        if (pickedName == null) {
+            delay(150) // debounce typing
+            value = container.contacts.search(query)
+        }
+    }
     var body by rememberSaveable { mutableStateOf("") }
     var emergencyDialog by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<String?>(null) }
@@ -126,26 +135,60 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
                 Text(it, color = MaterialTheme.colorScheme.primary)
             }
 
-            if (contacts.isNotEmpty()) {
-                Text("Contacts", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    contacts.forEach { c ->
-                        AssistChip(onClick = { number = c.number }, label = { Text(c.name) })
+            Text("To", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            val name = pickedName
+            if (name != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
+                        .padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium)
+                        Text(pickedNumber, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    TextButton(onClick = { pickedName = null; pickedNumber = ""; query = "" }) { Text("Change") }
+                }
+            } else {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(if (contactsAllowed) "Search contacts or type a number" else "Phone number") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!contactsAllowed) {
+                    Text(
+                        "Contacts permission not granted, so only typed numbers work. Grant it from the pre-trip checklist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (results.isNotEmpty()) {
+                    if (query.isBlank()) {
+                        Text("Favourites", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(8.dp))) {
+                        results.forEach { r ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { pickedName = r.name; pickedNumber = r.number }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(r.name, style = MaterialTheme.typography.titleMedium)
+                                Text("${r.label}  ${r.number}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                } else if (query.isNotBlank() && typedNumber.isEmpty()) {
+                    Text("No matching contacts.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
-            OutlinedTextField(
-                value = number,
-                onValueChange = { number = it },
-                label = { Text("Phone number") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
             Button(
-                onClick = { placeCall(number.trim()) },
+                onClick = { placeCall(number) },
                 enabled = number.isNotBlank() && radio.canSend,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text(if (radio.canSend) "Call" else "Call (needs signal)") }
@@ -153,11 +196,6 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
             HorizontalDivider()
 
             Text("Message", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                templates.forEach { t ->
-                    AssistChip(onClick = { body = t }, label = { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-                }
-            }
             OutlinedTextField(
                 value = body,
                 onValueChange = { body = it },
@@ -169,8 +207,9 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
                 onClick = {
                     val n = number.trim()
                     val b = body.trim()
+                    val who = pickedName.orEmpty()
                     scope.launch {
-                        container.prefs.enqueueSms(n, b)
+                        container.prefs.enqueueSms(n, b, who)
                         body = ""
                         info = if (radio.canSend) "Sending…" else "Queued. It will send automatically when there is signal."
                     }
@@ -269,7 +308,7 @@ private fun QueueRow(m: QueuedSms, container: AppContainer) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("To ${m.number}", style = MaterialTheme.typography.labelLarge)
+            Text("To " + (m.name.ifEmpty { m.number }), style = MaterialTheme.typography.labelLarge)
             Text(m.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(label, color = color, style = MaterialTheme.typography.labelMedium)
         }

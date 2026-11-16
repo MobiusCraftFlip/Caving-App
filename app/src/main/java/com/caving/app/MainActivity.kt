@@ -17,7 +17,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.caving.app.cave.CaveModeActivity
 import com.caving.app.main.CaveChecklistScreen
-import com.caving.app.main.ContactsScreen
 import com.caving.app.main.LibraryScreen
 import com.caving.app.notes.NoteEditor
 import com.caving.app.trip.TripSummaryScreen
@@ -77,7 +76,6 @@ private fun MainNav(c: AppContainer, showSummary: Boolean, startCaveMode: () -> 
                 onEditNote = { nav.navigate("note?path=${enc(it)}") },
                 onBack = { nav.popBackStack() },
                 onEnterCave = { nav.navigate("checklist?path=${enc(it)}") },
-                onContacts = { nav.navigate("contacts") },
                 onLastTrip = { nav.navigate("summary") },
             )
         }
@@ -97,11 +95,9 @@ private fun MainNav(c: AppContainer, showSummary: Boolean, startCaveMode: () -> 
                 container = c,
                 rel = e.arguments?.getString("path").orEmpty(),
                 onBack = { nav.popBackStack() },
-                onContacts = { nav.navigate("contacts") },
                 onStart = startCaveMode,
             )
         }
-        composable("contacts") { ContactsScreen(c, onBack = { nav.popBackStack() }) }
         composable("summary") {
             TripSummaryScreen(
                 container = c,

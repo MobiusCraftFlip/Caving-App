@@ -51,7 +51,6 @@ fun LibraryScreen(
     onEditNote: (String) -> Unit,
     onBack: () -> Unit,
     onEnterCave: (String) -> Unit,
-    onContacts: () -> Unit,
     onLastTrip: () -> Unit,
 ) {
     val repo = container.library
@@ -126,7 +125,6 @@ fun LibraryScreen(
                                 pickTree.launch(null)
                             })
                             HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Contacts & SMS templates") }, onClick = { menu = false; onContacts() })
                             DropdownMenuItem(text = { Text("Last trip summary") }, onClick = { menu = false; onLastTrip() })
                         }
                     }
