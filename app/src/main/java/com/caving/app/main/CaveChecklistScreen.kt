@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.caving.app.AppContainer
+import com.caving.app.cave.ScreenOff
 import com.caving.app.ui.common.hasPermission
 import com.caving.app.ui.common.rememberResumeCount
 import kotlinx.coroutines.launch
@@ -79,6 +81,11 @@ fun CaveChecklistScreen(
     }
 
     var lockTileChecked by remember { mutableStateOf(false) }
+
+    var adminTick by remember { mutableIntStateOf(0) }
+    val screenOffAllowed = remember(resume, adminTick) { ScreenOff.isAllowed(context) }
+    val adminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { adminTick++ }
+    val screenOffSeconds by container.prefs.caveScreenOffSeconds.collectAsState(initial = 60)
 
     Scaffold(
         topBar = {
@@ -135,6 +142,32 @@ fun CaveChecklistScreen(
                 Checkbox(checked = lockTileChecked, onCheckedChange = { lockTileChecked = it })
             }
 
+            Item(
+                ok = screenOffAllowed && screenOffSeconds > 0,
+                title = "Screen auto-off",
+                body = when {
+                    !screenOffAllowed -> "Not allowed yet. Without it, the screen stays on for the phone's full screen " +
+                        "timeout whenever cave mode is showing (the normal lock screen turns off after about 10 s)."
+                    screenOffSeconds == 0 -> "Allowed, but switched off below."
+                    else -> "The screen turns off after ${label(screenOffSeconds)} without a touch, or " +
+                        "${ScreenOff.WAKE_SECONDS} s after it's woken if nobody touches it. Press power to come straight back."
+                } + "\n\nAfter the app turns the screen off, the next full unlock needs your PIN or pattern rather " +
+                    "than a fingerprint. To uninstall the app, first turn this off in Settings > Security > Device admin apps.",
+                below = if (screenOffAllowed) ({
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ScreenOff.CHOICES.forEach { s ->
+                            FilterChip(
+                                selected = s == screenOffSeconds,
+                                onClick = { scope.launch { container.prefs.setCaveScreenOffSeconds(s) } },
+                                label = { Text(if (s == 0) "Never" else label(s)) },
+                            )
+                        }
+                    }
+                }) else null,
+            ) {
+                if (!screenOffAllowed) OutlinedButton(onClick = { adminLauncher.launch(ScreenOff.requestIntent(context)) }) { Text("Allow") }
+            }
+
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = {
@@ -155,9 +188,19 @@ fun CaveChecklistScreen(
 }
 
 @Composable
-private fun Item(ok: Boolean, title: String, body: String, action: @Composable () -> Unit = {}) {
+private fun label(seconds: Int) = if (seconds % 60 == 0) "${seconds / 60} min" else "$seconds s"
+
+@Composable
+private fun Item(
+    ok: Boolean,
+    title: String,
+    body: String,
+    below: (@Composable () -> Unit)? = null,
+    action: @Composable () -> Unit = {},
+) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (ok) "✓" else "!",
                 color = if (ok) Color(0xFF81C784) else MaterialTheme.colorScheme.primary,
@@ -169,6 +212,11 @@ private fun Item(ok: Boolean, title: String, body: String, action: @Composable (
                 Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             action()
+        }
+        if (below != null) {
+            Spacer(Modifier.height(12.dp))
+            below()
+        }
         }
     }
 }

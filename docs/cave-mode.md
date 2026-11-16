@@ -13,6 +13,7 @@ becomes the *trip folder*. The checklist shows:
 | Trip folder | Number of files stored under it (warns when empty) |
 | Permissions | Calls, SMS, phone state, contacts, notifications. **Grant** requests them all |
 | Aeroplane mode | Live, from `RadioStatus.airplaneMode()`; button opens the system setting |
+| Screen auto-off | Device-admin permission and idle time (see below)
 | Lock screen | Manual tick: the notification appears on the lock screen and the Aeroplane tile works there. Includes the Samsung settings that commonly block this |
 
 None of the items block starting. **Start cave mode** calls `Prefs.startCave(rel)`, which records
@@ -28,6 +29,29 @@ finishes `MainActivity`.
 - Home, Recents or other apps require the normal unlock.
 - The screen timeout is the system's. There's no `FLAG_KEEP_SCREEN_ON` and no wake lock, and
   brightness is always the system brightness.
+
+### Screen auto-off
+
+Android gives a show-when-locked app the phone's full screen timeout, whereas the normal lock
+screen turns off after about 10 s. Without help, an accidental wake in a pocket would keep cave
+mode lit for the whole timeout (10 minutes on the test phone).
+
+With the **device admin** permission (granted from the checklist, *Screen auto-off → Allow*),
+`CaveModeActivity` turns the screen off itself with `DevicePolicyManager.lockNow()`:
+
+| Situation | Screen turns off after |
+|---|---|
+| Woken, never touched | 15 s (`ScreenOff.WAKE_SECONDS`) |
+| After the last touch | the chosen time: 30 s, 1 min (default) or 2 min; or never |
+| Keyboard open (typing a note) | postponed: keyboard taps go to the keyboard's window, not the app's |
+
+- Touches are detected with `Activity.onUserInteraction()`. The timer only runs while the activity
+  is resumed (screen on, app in front), so it costs nothing otherwise.
+- The admin uses only the `force-lock` policy (`res/xml/device_admin.xml`).
+- Side effects: after `lockNow()`, Android asks for the PIN or pattern rather than a fingerprint
+  for the next full unlock. An active device-admin app can't be uninstalled until it's turned off
+  in *Settings > Security > Device admin apps*. Updating with `adb install -r` works as normal.
+- Tested on the phone: untouched, the screen went off after 15 s; after one touch, 61 s.
 
 ### Getting back in: the notification
 

@@ -50,6 +50,7 @@ class Prefs(private val context: Context) {
         val LAST_END = longPreferencesKey("last_trip_end")
         val SMS_QUEUE = stringPreferencesKey("sms_queue")
         val FAVOURITES = stringSetPreferencesKey("favourites")
+        val SCREEN_OFF = intPreferencesKey("cave_screen_off_seconds")
         fun page(path: String) = intPreferencesKey("page:$path")
         fun zoom(path: String) = stringPreferencesKey("zoom:$path")
     }
@@ -82,6 +83,13 @@ class Prefs(private val context: Context) {
     val lastTrip: Flow<TripRecord?> = ds.data.map {
         val start = it[K.LAST_START] ?: return@map null
         TripRecord(it[K.LAST_ROOT] ?: "", start, it[K.LAST_END] ?: start)
+    }
+
+    /** Cave mode turns the screen off after this many seconds without a touch; 0 = never. */
+    val caveScreenOffSeconds: Flow<Int> = ds.data.map { it[K.SCREEN_OFF] ?: 60 }
+
+    suspend fun setCaveScreenOffSeconds(v: Int) {
+        ds.edit { it[K.SCREEN_OFF] = v }
     }
 
     // ---- Favourites (library-relative paths, shown at the top in cave mode) ----

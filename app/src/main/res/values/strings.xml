@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Caving</string>
+    <string name="admin_description">Turns the screen off when cave mode isn\'t being used, to save battery.</string>
 </resources>

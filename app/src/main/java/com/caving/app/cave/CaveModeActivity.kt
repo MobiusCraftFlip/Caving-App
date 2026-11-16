@@ -4,10 +4,15 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.caving.app.MainActivity
 import com.caving.app.comms.SmsQueueProcessor
@@ -23,6 +28,15 @@ import kotlinx.coroutines.runBlocking
  * the screen times out normally and nothing runs while it is off.
  */
 class CaveModeActivity : ComponentActivity() {
+
+    // ---- Idle screen-off ----
+    // A show-when-locked app gets the full system screen timeout, while the lock screen turns
+    // off after ~10 s. With the device-admin permission, cave mode turns the screen off itself.
+    private val handler = Handler(Looper.getMainLooper())
+    private val screenOffTask = Runnable { idleTimeout() }
+    private var idleSeconds = 60
+    private var screenOffAllowed = false
+    private var touchedSinceWake = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +55,13 @@ class CaveModeActivity : ComponentActivity() {
         // Lets the user get back in from the lock screen if they leave the app.
         CaveNotification.show(applicationContext)
 
+        lifecycleScope.launch {
+            c.prefs.caveScreenOffSeconds.collect {
+                idleSeconds = it
+                scheduleScreenOff()
+            }
+        }
+
         // Sends queued SMS as soon as there is signal; idle (no listeners) when the queue is empty.
         lifecycleScope.launch { SmsQueueProcessor(c.prefs, c.radio, c.sms).run() }
 
@@ -55,6 +76,43 @@ class CaveModeActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Resumed = the screen was just woken (or we came back from another screen).
+        screenOffAllowed = ScreenOff.isAllowed(this)
+        touchedSinceWake = false
+        scheduleScreenOff()
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(screenOffTask)
+        super.onPause()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        touchedSinceWake = true
+        scheduleScreenOff()
+    }
+
+    private fun scheduleScreenOff() {
+        handler.removeCallbacks(screenOffTask)
+        if (!screenOffAllowed || idleSeconds <= 0 || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val seconds = if (touchedSinceWake) idleSeconds else minOf(ScreenOff.WAKE_SECONDS, idleSeconds)
+        handler.postDelayed(screenOffTask, seconds * 1000L)
+    }
+
+    private fun idleTimeout() {
+        // Typing on the keyboard goes to the keyboard's window, not ours, so it never counts as
+        // a touch here. Don't switch off mid-note; check again later.
+        val typing = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (typing) {
+            handler.postDelayed(screenOffTask, idleSeconds * 1000L)
+            return
+        }
+        ScreenOff.now(this)
     }
 
     /** Leaving cave mode requires unlocking, so a found or borrowed phone stays protected. */
