@@ -1,0 +1,37 @@
+# Caving app: documentation
+
+An Android app for use underground, plus a Windows desktop tool that manages it over USB.
+
+Two principles drive every design decision:
+
+1. **No reliance on external communication in cave mode.** Everything the app needs is
+   stored on the phone, the app has no `INTERNET` permission, and the phone is expected to be in
+   aeroplane mode underground.
+2. **Minimal battery use.** No background services, wake locks, alarms, location or sensors.
+   True-black UI, no animations in cave mode, and nothing runs while the screen is off.
+
+## Contents
+
+| Document | What it covers |
+|---|---|
+| [architecture.md](architecture.md) | Repository layout, the Android app's structure, how the pieces connect |
+| [cave-mode.md](cave-mode.md) | Lock-screen operation, re-entry notification, exiting, trip notes, favourites |
+| [library-and-viewers.md](library-and-viewers.md) | The on-phone library, import, notes, and the PDF/image/text viewers (including deep zoom) |
+| [calls-and-sms.md](calls-and-sms.md) | Calling and texting from aeroplane mode, the SMS queue and its state machine |
+| [management-app.md](management-app.md) | The Qt + Rust desktop manager and how it talks to the phone over ADB |
+| [building-and-testing.md](building-and-testing.md) | Toolchains, build commands, tests, installing on a phone |
+
+## Quick tour
+
+```
+Above ground (MainActivity)                  Underground (CaveModeActivity, over the lock screen)
+──────────────────────────                   ─────────────────────────────────────────────────────
+Library: folders of PDFs, images, notes      Trip folder opens first; whole library browsable
+Import from files / Google Drive (SAF)       Favourites pinned at the top
+New folder / note, rename, move, delete      One "Trip notes" file per trip
+Pre-trip checklist ── Start cave mode ──▶    Call / SMS (queued until signal is found)
+Trip summary  ◀── Exit (needs unlock) ──     Exit
+```
+
+The desktop **Caving Manager** (`management_app/`) installs the app and uploads or downloads
+library files over USB. It's useful for loading big survey collections before a trip.
