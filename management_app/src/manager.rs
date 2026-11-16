@@ -316,6 +316,11 @@ impl qobject::Manager {
     }
 
     pub fn select_device(mut self: Pin<&mut Self>, serial: &QString) {
+        // Switching phones mid-task would show one phone's files under another's name.
+        if *self.busy() {
+            self.as_mut().append_log("Busy, please wait for the current task to finish.".into());
+            return;
+        }
         self.as_mut().set_device(serial.clone());
         self.after_device_selected();
     }

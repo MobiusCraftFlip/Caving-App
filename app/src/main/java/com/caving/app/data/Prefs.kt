@@ -96,6 +96,17 @@ class Prefs(private val context: Context) {
         }
     }
 
+    /**
+     * Keeps favourites pointing at the right place after a file or folder is renamed or moved
+     * from [from] to [to] (everything inside a moved folder follows it). [to] null means deleted.
+     */
+    suspend fun pathChanged(from: String, to: String?) {
+        ds.edit {
+            val cur = it[K.FAVOURITES] ?: return@edit
+            it[K.FAVOURITES] = cur.mapNotNull { p -> remapPath(p, from, to) }.toSet()
+        }
+    }
+
     // ---- Viewer position ----
 
     suspend fun pageFor(path: String): Int = ds.data.first()[K.page(path)] ?: 0
@@ -109,7 +120,11 @@ class Prefs(private val context: Context) {
     val smsQueue: Flow<List<QueuedSms>> = ds.data.map { decodeQueue(it[K.SMS_QUEUE]) }
 
     suspend fun enqueueSms(number: String, body: String, name: String = "") {
-        editQueue { it + QueuedSms(id = System.currentTimeMillis(), number = number, body = body, name = name, status = SmsStatus.QUEUED) }
+        editQueue { q ->
+            // Ids must be unique: they key the queue and the sent/delivered reports.
+            val id = maxOf(System.currentTimeMillis(), (q.maxOfOrNull { it.id } ?: 0L) + 1)
+            q + QueuedSms(id = id, number = number, body = body, name = name, status = SmsStatus.QUEUED)
+        }
     }
 
     suspend fun updateSms(id: Long, transform: (QueuedSms) -> QueuedSms) {
@@ -157,7 +172,18 @@ class Prefs(private val context: Context) {
             }
         }.toString()
 
-        private fun decodeQueue(s: String?): List<QueuedSms> {
+        /** [path] after [from] became [to] (null = deleted). Unrelated paths are unchanged. */
+        fun remapPath(path: String, from: String, to: String?): String? = when {
+            path == from -> to
+            path.startsWith("$from/") -> to?.let { it + path.substring(from.length) }
+            else -> path
+        }
+
+        // A corrupt value must never crash cave mode, so it reads as an empty queue.
+        private fun decodeQueue(s: String?): List<QueuedSms> =
+            runCatching { decodeQueueOrThrow(s) }.getOrDefault(emptyList())
+
+        private fun decodeQueueOrThrow(s: String?): List<QueuedSms> {
             if (s.isNullOrEmpty()) return emptyList()
             val a = JSONArray(s)
             return List(a.length()) {

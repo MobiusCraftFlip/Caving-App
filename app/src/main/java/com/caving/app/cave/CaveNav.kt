@@ -82,7 +82,8 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
                     selected = route.startsWith("note"),
                     onClick = {
                         scope.launch {
-                            val rel = container.library.tripNote(rootRel, tripStartedAt)
+                            val rel = runCatching { container.library.tripNote(rootRel, tripStartedAt) }
+                                .getOrNull() ?: return@launch
                             nav.navigate("note?path=${enc(rel)}") { launchSingleTop = true }
                         }
                     },

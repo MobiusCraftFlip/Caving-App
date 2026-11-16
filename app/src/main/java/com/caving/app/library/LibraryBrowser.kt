@@ -65,6 +65,8 @@ fun LibraryBrowser(
     pinned: List<Entry>? = emptyList(),
     /** Long-press action when not [editable] (e.g. toggle favourite in cave mode). */
     onLongPress: ((Entry) -> Unit)? = null,
+    /** Called after a rename, move (new path) or delete (null) in [editable] mode. */
+    onPathChanged: suspend (from: String, to: String?) -> Unit = { _, _ -> },
 ) {
     val version by repo.version.collectAsState()
     var entries by remember(rel) { mutableStateOf<List<Entry>?>(null) }
@@ -156,7 +158,7 @@ fun LibraryBrowser(
             initial = e.name,
             confirm = "Rename",
             onDismiss = { renaming = null },
-            onConfirm = { name -> renaming = null; act { repo.rename(e.relPath, name) } },
+            onConfirm = { name -> renaming = null; act { onPathChanged(e.relPath, repo.rename(e.relPath, name)) } },
         )
     }
     moving?.let { e ->
@@ -165,7 +167,7 @@ fun LibraryBrowser(
             title = "Move \"${e.name}\" to…",
             confirm = "Move here",
             onDismiss = { moving = null },
-            onPick = { dest -> moving = null; act { repo.move(e.relPath, dest) } },
+            onPick = { dest -> moving = null; act { onPathChanged(e.relPath, repo.move(e.relPath, dest)) } },
         )
     }
     deleting?.let { e ->
@@ -174,7 +176,7 @@ fun LibraryBrowser(
             title = { Text("Delete \"${e.name}\"?") },
             text = { Text(if (e.kind == FileKind.FOLDER) "The folder and everything in it will be deleted." else "This cannot be undone.") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; act { repo.delete(e.relPath) } }) { Text("Delete") }
+                TextButton(onClick = { deleting = null; act { repo.delete(e.relPath); onPathChanged(e.relPath, null) } }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )

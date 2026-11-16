@@ -69,18 +69,20 @@ fun LibraryScreen(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            val r = container.importer.importFiles(uris, rel)
+            runCatching { container.importer.importFiles(uris, rel) }
+                .onSuccess { message(it.summary()) }
+                .onFailure { message("Import failed: ${it.message}") }
             busy = false
-            message(r.summary())
         }
     }
     val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            val r = container.importer.importTree(uri, rel)
+            runCatching { container.importer.importTree(uri, rel) }
+                .onSuccess { message(it.summary()) }
+                .onFailure { message("Import failed: ${it.message}") }
             busy = false
-            message(r.summary())
         }
     }
 
@@ -113,7 +115,11 @@ fun LibraryScreen(
                             DropdownMenuItem(text = { Text("New folder") }, onClick = { menu = false; newFolder = true })
                             DropdownMenuItem(text = { Text("New note") }, onClick = {
                                 menu = false
-                                scope.launch { onEditNote(repo.newNote(rel)) }
+                                scope.launch {
+                                    runCatching { repo.newNote(rel) }
+                                        .onSuccess(onEditNote)
+                                        .onFailure { message(it.message ?: "Failed") }
+                                }
                             })
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("Import files (incl. Google Drive)") }, onClick = {
@@ -151,6 +157,7 @@ fun LibraryScreen(
                     }
                 },
                 onError = ::message,
+                onPathChanged = { from, to -> container.prefs.pathChanged(from, to) },
             )
             if (busy) LinearProgressIndicator(Modifier.align(Alignment.TopCenter))
         }

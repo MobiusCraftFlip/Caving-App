@@ -180,7 +180,8 @@ class LibraryRepository(val root: File) {
     suspend fun writeText(rel: String, text: String) {
         withContext(Dispatchers.IO) {
             val f = resolve(rel)
-            val tmp = File(f.parentFile, ".${f.name}.tmp")
+            // Unique temp name: an autosave and a flush-on-close can overlap.
+            val tmp = File.createTempFile(".${f.name}.", ".tmp", f.parentFile)
             tmp.writeText(text)
             if (!tmp.renameTo(f)) {
                 f.writeText(text)

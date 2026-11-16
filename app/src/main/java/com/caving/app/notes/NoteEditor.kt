@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.caving.app.AppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,9 +62,15 @@ fun NoteEditor(container: AppContainer, rel: String, onBack: () -> Unit) {
         if (current == null || current == savedText) return@LaunchedEffect
         status = "Editing…"
         delay(800)
-        repo.writeText(rel, current)
-        savedText = current
-        status = "Saved " + SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
+        // A failed save (e.g. storage full) must not crash the app underground; the text stays
+        // in the editor and the next edit or flush tries again.
+        status = try {
+            repo.writeText(rel, current)
+            savedText = current
+            "Saved " + SimpleDateFormat("HH:mm:ss", Locale.UK).format(Date())
+        } catch (e: IOException) {
+            "NOT SAVED: ${e.message}"
+        }
     }
 
     // Always flush on leaving the screen or when the phone screen turns off.
@@ -72,7 +79,7 @@ fun NoteEditor(container: AppContainer, rel: String, onBack: () -> Unit) {
         val (text, saved) = latest
         if (text != null && text != saved) {
             savedText = text
-            container.appScope.launch { repo.writeText(rel, text) }
+            container.appScope.launch { runCatching { repo.writeText(rel, text) } }
         }
     }
     val owner = LocalLifecycleOwner.current

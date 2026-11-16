@@ -1,7 +1,6 @@
 package com.caving.app.main
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -66,7 +65,6 @@ fun CaveChecklistScreen(
     onStart: () -> Unit,
 ) {
     val context = LocalContext.current
-    val activity = context as Activity
     val scope = rememberCoroutineScope()
     val resume = rememberResumeCount()
 

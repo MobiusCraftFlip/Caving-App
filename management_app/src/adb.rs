@@ -219,7 +219,8 @@ impl Adb {
     }
 
     pub fn installed_version(&self) -> Result<Option<String>> {
-        let out = self.run(&["shell", &format!("dumpsys package {PACKAGE} | grep versionName")])?;
+        // `|| true`: grep exits 1 when the app isn't installed, which adb passes back as failure.
+        let out = self.run(&["shell", &format!("dumpsys package {PACKAGE} | grep versionName || true")])?;
         Ok(out.lines().find_map(|l| l.trim().strip_prefix("versionName=").map(str::to_string)))
     }
 
@@ -310,6 +311,15 @@ impl Adb {
             .spawn()
             .map_err(|e| format!("Could not run adb: {e}"))?;
         let stdout = child.stdout.take().ok_or("No output from adb")?;
+        // Drain stderr on its own thread so a chatty adb can't fill the pipe and stall.
+        let stderr = child.stderr.take();
+        let err_reader = std::thread::spawn(move || {
+            let mut s = String::new();
+            if let Some(mut e) = stderr {
+                let _ = e.read_to_string(&mut s);
+            }
+            s
+        });
         let mut archive = tar::Archive::new(stdout);
         let mut count = 0;
         for entry in archive.entries().map_err(|e| format!("Download failed: {e}"))? {
@@ -319,10 +329,9 @@ impl Adb {
                 count += 1;
             }
         }
-        let mut err = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            let _ = e.read_to_string(&mut err);
-        }
+        // tar pads the archive after its end marker; read the rest so adb never blocks writing it.
+        let _ = std::io::copy(&mut archive.into_inner(), &mut std::io::sink());
+        let err = err_reader.join().unwrap_or_default();
         let status = child.wait().map_err(|e| e.to_string())?;
         if !status.success() || (count == 0 && !err.trim().is_empty()) {
             return Err(if err.trim().is_empty() { "Download failed".into() } else { err.trim().to_string() });

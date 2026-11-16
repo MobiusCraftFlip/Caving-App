@@ -21,11 +21,12 @@ import kotlinx.coroutines.flow.flowOn
 
 data class RadioState(
     val airplane: Boolean,
-    /** null when the service state could not be read (e.g. permission missing). */
+    /** null when the service state can't be read (READ_PHONE_STATE missing, or no telephony). */
     val inService: Boolean?,
     val bars: Int,
 ) {
-    val canSend: Boolean get() = !airplane && inService == true
+    /** When signal can't be detected, sending is still attempted rather than blocked forever. */
+    val canSend: Boolean get() = !airplane && inService != false
 }
 
 /**
@@ -73,7 +74,8 @@ class RadioStatus(private val context: Context) {
 
                 override fun onSignalStrengthsChanged(strength: SignalStrength) {
                     bars = strength.level
-                    emit()
+                    // Wait for the first service state, so "unknown" is never reported by mistake.
+                    if (inService != null) emit()
                 }
             }
             try {
@@ -83,7 +85,8 @@ class RadioStatus(private val context: Context) {
                 awaitClose { }
                 return@callbackFlow
             }
-            emit()
+            // No placeholder emit: registering delivers the current state straight away, and
+            // null would mean "unknown, try anyway".
             awaitClose { tm.unregisterTelephonyCallback(cb) }
         } else {
             @Suppress("DEPRECATION")
@@ -97,7 +100,8 @@ class RadioStatus(private val context: Context) {
                 @Deprecated("Deprecated in Java")
                 override fun onSignalStrengthsChanged(strength: SignalStrength) {
                     bars = strength.level
-                    emit()
+                    // Wait for the first service state, so "unknown" is never reported by mistake.
+                    if (inService != null) emit()
                 }
             }
             @Suppress("DEPRECATION")
@@ -108,7 +112,6 @@ class RadioStatus(private val context: Context) {
                 awaitClose { }
                 return@callbackFlow
             }
-            emit()
             @Suppress("DEPRECATION")
             awaitClose { tm.listen(listener, PhoneStateListener.LISTEN_NONE) }
         }

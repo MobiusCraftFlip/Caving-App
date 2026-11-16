@@ -68,7 +68,7 @@ fun CallSmsScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     // Radio listeners live only while this screen is shown.
     val radio by container.radio.state().collectAsState(
-        initial = RadioState(container.radio.isAirplaneOn(), null, 0)
+        initial = RadioState(container.radio.isAirplaneOn(), false, 0)
     )
     val queue by container.prefs.smsQueue.collectAsState(initial = emptyList())
 
