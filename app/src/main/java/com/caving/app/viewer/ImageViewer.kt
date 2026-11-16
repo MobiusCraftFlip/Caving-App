@@ -29,11 +29,11 @@ private sealed interface Loaded {
 
 @Composable
 fun ImageViewer(file: File, invert: Boolean) {
-    // Deep zoom for anything the region decoder can read; EXIF-rotated photos (small anyway)
-    // and other formats use a single sampled bitmap.
+    // Deep zoom for anything the region decoder can read (JPEG, PNG, WebP, HEIF); other formats
+    // use a single sampled bitmap.
     val region by produceState<Pair<ImageRegionSource?, Boolean>>(null to false, file) {
         value = withContext(Dispatchers.IO) {
-            (if (exifRotation(file) == 0f) ImageRegionSource.open(file) else null) to true
+            ImageRegionSource.open(file, exifRotation(file).toInt()) to true
         }
     }
     val (source, checked) = region

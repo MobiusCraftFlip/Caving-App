@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -57,38 +58,61 @@ private const val MAX_DETAIL_PIXELS = 12_000_000f
 
 /**
  * Large images decoded a piece at a time with [BitmapRegionDecoder], so a 340-megapixel survey
- * scan shows at full resolution when zoomed in while never being loaded whole.
+ * scan shows at full resolution when zoomed in while never being loaded whole. [rotation]
+ * (0/90/180/270, from EXIF) is applied, so units are in display orientation.
  */
-class ImageRegionSource private constructor(private val file: File, private val decoder: BitmapRegionDecoder) :
-    DetailSource, Closeable {
+class ImageRegionSource private constructor(
+    private val file: File,
+    private val decoder: BitmapRegionDecoder,
+    private val rotation: Int,
+) : DetailSource, Closeable {
     private val lock = Any()
     private var closed = false
+    private val rawW = decoder.width
+    private val rawH = decoder.height
+    private val sideways = rotation == 90 || rotation == 270
 
-    override val width = decoder.width
-    override val height = decoder.height
+    override val width = if (sideways) rawH else rawW
+    override val height = if (sideways) rawW else rawH
 
     /** Up to 3 screen pixels per image pixel, so the finest detail is easy to read. */
     override val maxPxPerUnit = 3f
 
-    override fun overview(w: Int, h: Int): Bitmap? {
+    /** Power-of-two subsampling giving at least [w] x [h] (display orientation), within texture limits. */
+    private fun sampleFor(rw: Int, rh: Int, w: Int, h: Int, maxPixels: Long): Int {
+        val (tw, th) = if (sideways) h to w else w to h
         var sample = 1
-        while (width / (sample * 2) >= w && height / (sample * 2) >= h) sample *= 2
-        while (width / sample > MAX_SIDE || height / sample > MAX_SIDE ||
-            (width / sample).toLong() * (height / sample) > 16_000_000L
-        ) sample *= 2
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        while (rw / (sample * 2) >= tw && rh / (sample * 2) >= th) sample *= 2
+        while (rw / sample > MAX_SIDE || rh / sample > MAX_SIDE || (rw / sample).toLong() * (rh / sample) > maxPixels) sample *= 2
+        return sample
+    }
+
+    override fun overview(w: Int, h: Int): Bitmap? {
+        val sample = sampleFor(rawW, rawH, w, h, 16_000_000L)
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.let(::rotate)
     }
 
     override fun region(r: Rect, w: Int, h: Int): Bitmap? {
-        var sample = 1
-        while (r.width() / (sample * 2) >= w && r.height() / (sample * 2) >= h) sample *= 2
-        while (r.width() / sample > MAX_SIDE || r.height() / sample > MAX_SIDE) sample *= 2
-        synchronized(lock) {
-            if (closed) return null
-            return runCatching {
-                decoder.decodeRegion(r, BitmapFactory.Options().apply { inSampleSize = sample })
-            }.getOrNull()
+        // Display-orientation rect back to the stored (unrotated) image.
+        val raw = when (rotation) {
+            90 -> Rect(r.top, rawH - r.right, r.bottom, rawH - r.left)
+            180 -> Rect(rawW - r.right, rawH - r.bottom, rawW - r.left, rawH - r.top)
+            270 -> Rect(rawW - r.bottom, r.left, rawW - r.top, r.right)
+            else -> Rect(r)
         }
+        val sample = sampleFor(raw.width(), raw.height(), w, h, Long.MAX_VALUE)
+        val bmp = synchronized(lock) {
+            if (closed) return null
+            runCatching { decoder.decodeRegion(raw, BitmapFactory.Options().apply { inSampleSize = sample }) }.getOrNull()
+        } ?: return null
+        return rotate(bmp)
+    }
+
+    private fun rotate(bmp: Bitmap): Bitmap {
+        if (rotation == 0) return bmp
+        val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
+        if (out !== bmp) bmp.recycle()
+        return out
     }
 
     override fun close() = synchronized(lock) {
@@ -100,14 +124,14 @@ class ImageRegionSource private constructor(private val file: File, private val 
 
     companion object {
         /** Null for formats the region decoder can't read (e.g. GIF, BMP). */
-        fun open(file: File): ImageRegionSource? = runCatching {
+        fun open(file: File, rotation: Int): ImageRegionSource? = runCatching {
             val d = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 BitmapRegionDecoder.newInstance(file.path)
             } else {
                 @Suppress("DEPRECATION")
                 BitmapRegionDecoder.newInstance(file.path, false)
             }
-            ImageRegionSource(file, d!!)
+            ImageRegionSource(file, d!!, rotation)
         }.getOrNull()
     }
 }
