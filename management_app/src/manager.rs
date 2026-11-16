@@ -137,7 +137,17 @@ impl qobject::Manager {
 
     /// Runs `job` on a worker thread. While it runs the UI is marked busy. If `relist` is set,
     /// the current folder is listed again afterwards.
-    fn spawn_job<F>(mut self: Pin<&mut Self>, label: &str, relist: bool, job: F)
+    fn spawn_job<F>(self: Pin<&mut Self>, label: &str, relist: bool, job: F)
+    where
+        F: FnOnce(&Adb, Logger) -> Result<Outcome, String> + Send + 'static,
+    {
+        let path = if relist { Some(self.current_path().to_string()) } else { None };
+        self.spawn_job_at(label, path, job);
+    }
+
+    /// Like [spawn_job], but lists `list_at` afterwards. The current path only changes once
+    /// that listing succeeds, so a request refused while busy can't desync the path.
+    fn spawn_job_at<F>(mut self: Pin<&mut Self>, label: &str, list_at: Option<String>, job: F)
     where
         F: FnOnce(&Adb, Logger) -> Result<Outcome, String> + Send + 'static,
     {
@@ -151,7 +161,6 @@ impl qobject::Manager {
 
         let thread = self.qt_thread();
         let serial = self.serial();
-        let path = self.current_path().to_string();
         std::thread::spawn(move || {
             let adb = Adb::new(serial);
             let log_thread = thread.clone();
@@ -159,7 +168,13 @@ impl qobject::Manager {
                 let _ = log_thread.queue(move |o| o.append_log(m));
             });
             let result = job(&adb, logger);
-            let listing = if relist && adb.serial.is_some() { Some(adb.list(&path)) } else { None };
+            let listing = match list_at {
+                Some(path) if adb.serial.is_some() => {
+                    let l = adb.list(&path);
+                    Some((path, l))
+                }
+                _ => None,
+            };
             let _ = thread.queue(move |mut o| {
                 o.as_mut().set_busy(false);
                 match result {
@@ -178,7 +193,7 @@ impl qobject::Manager {
                         o.as_mut().append_log(format!("ERROR: {e}"));
                     }
                 }
-                if let Some(listing) = listing {
+                if let Some((path, listing)) = listing {
                     o.as_mut().apply_listing(path, listing);
                 }
             });
@@ -232,17 +247,17 @@ impl qobject::Manager {
     }
 
     /// After choosing a phone: read the installed version, then list the library root.
-    fn after_device_selected(mut self: Pin<&mut Self>) {
-        self.as_mut().set_current_path(QString::default());
-        self.spawn_job("Checking the caving app", true, |adb, _| Ok(Outcome::Version(adb.installed_version()?)));
+    fn after_device_selected(self: Pin<&mut Self>) {
+        self.spawn_job_at("Checking the caving app", Some(String::new()), |adb, _| {
+            Ok(Outcome::Version(adb.installed_version()?))
+        });
     }
 
-    fn list_path(mut self: Pin<&mut Self>, path: String) {
+    fn list_path(self: Pin<&mut Self>, path: String) {
         if self.serial().is_none() {
             return;
         }
-        self.as_mut().set_current_path(QString::from(&path));
-        self.spawn_job("Listing files", true, |_, _| Ok(Outcome::Message("Ready".into())));
+        self.spawn_job_at("Listing files", Some(path), |_, _| Ok(Outcome::Message("Ready".into())));
     }
 }
 

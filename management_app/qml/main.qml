@@ -2,20 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import QtQuick.Controls.Material
 import com.caving.manager
 
 ApplicationWindow {
     id: win
-    width: 1100
-    height: 720
+    width: 980
+    height: 640
     visible: true
     title: "Caving Manager"
-    color: "#000000"
-    Material.theme: Material.Dark
-    Material.accent: "#FFB74D"
-    Material.primary: "#161616"
-    Material.background: "#0A0A0A"
 
     Manager { id: mgr }
 
@@ -57,12 +51,10 @@ ApplicationWindow {
             anchors.leftMargin: 12
             anchors.rightMargin: 12
             spacing: 12
-            Label { text: "Caving Manager"; font.pixelSize: 18; font.bold: true }
-            Item { Layout.fillWidth: true }
             Label { text: "Phone:" }
             ComboBox {
                 id: deviceBox
-                Layout.preferredWidth: 300
+                Layout.preferredWidth: 320
                 model: win.devices
                 textRole: "label"
                 displayText: win.connected
@@ -76,6 +68,7 @@ ApplicationWindow {
                 }
             }
             Button { text: "Refresh"; enabled: !mgr.busy; onClicked: mgr.refreshDevices() }
+            Item { Layout.fillWidth: true }
         }
     }
 
@@ -84,7 +77,7 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.leftMargin: 12
             anchors.rightMargin: 12
-            BusyIndicator { running: mgr.busy; visible: mgr.busy; Layout.preferredHeight: 28; Layout.preferredWidth: 28 }
+            ProgressBar { indeterminate: true; visible: mgr.busy; Layout.preferredWidth: 100 }
             Label { text: mgr.status; elide: Text.ElideRight; Layout.fillWidth: true }
             Label { text: "adb: " + mgr.adbPath; opacity: 0.5; font.pixelSize: 11 }
         }
@@ -105,11 +98,8 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 10
-                    Label { text: "Caving app"; font.pixelSize: 16; font.bold: true }
-                    Label {
-                        text: win.connected ? (mgr.appVersion || "…") : "Connect a phone"
-                        color: Material.accent
-                    }
+                    Label { text: "Caving app"; font.bold: true }
+                    Label { text: win.connected ? (mgr.appVersion || "…") : "Connect a phone" }
                     Label { text: "APK file"; opacity: 0.7 }
                     RowLayout {
                         Layout.fillWidth: true
@@ -125,7 +115,6 @@ ApplicationWindow {
                     Button {
                         text: "Install APK"
                         Layout.fillWidth: true
-                        highlighted: true
                         enabled: win.connected && !mgr.busy && mgr.apkPath !== ""
                         onClicked: mgr.installApk()
                     }
@@ -144,11 +133,9 @@ ApplicationWindow {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        opacity: 0.6
-                        font.pixelSize: 12
-                        text: "File management needs a debug build of the caving app " +
-                              "(the one built by Gradle's assembleDebug). Drag files or folders " +
-                              "from Explorer onto the library to upload them."
+                        opacity: 0.7
+                        text: "Double-click a folder to open it. Drag files or folders from Explorer onto the list to upload. " +
+                              "File management needs a debug build of the caving app."
                     }
                 }
             }
@@ -163,28 +150,10 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         Button { text: "↑ Up"; enabled: win.connected && !mgr.busy && mgr.currentPath !== ""; onClicked: mgr.goUp() }
-                        // Breadcrumbs
-                        Flow {
+                        TextField {
                             Layout.fillWidth: true
-                            spacing: 2
-                            Button {
-                                flat: true
-                                text: "Library"
-                                enabled: win.connected && !mgr.busy
-                                onClicked: mgr.goTo("")
-                            }
-                            Repeater {
-                                model: mgr.currentPath === "" ? [] : mgr.currentPath.split("/")
-                                delegate: Row {
-                                    Label { text: "/"; anchors.verticalCenter: parent.verticalCenter; opacity: 0.5 }
-                                    Button {
-                                        flat: true
-                                        text: modelData
-                                        enabled: win.connected && !mgr.busy
-                                        onClicked: mgr.goTo(mgr.currentPath.split("/").slice(0, index + 1).join("/"))
-                                    }
-                                }
-                            }
+                            readOnly: true
+                            text: "Library/" + mgr.currentPath
                         }
                     }
 
@@ -208,9 +177,9 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        color: drop.containsDrag ? "#1A2A1A" : "#0B0B0B"
-                        border.color: drop.containsDrag ? Material.accent : "#222222"
-                        radius: 6
+                        color: "white"
+                        border.color: drop.containsDrag ? palette.highlight : "#a0a0a0"
+                        border.width: drop.containsDrag ? 2 : 1
 
                         ListView {
                             id: list
@@ -234,8 +203,7 @@ ApplicationWindow {
                                     }
                                     Label {
                                         text: modelData.dir ? "DIR" : modelData.name.split(".").pop().toUpperCase().slice(0, 4)
-                                        color: modelData.dir ? "#8D6E63" : "#90A4AE"
-                                        font.bold: true
+                                        opacity: 0.7
                                         Layout.preferredWidth: 40
                                     }
                                     Label { text: modelData.name; Layout.fillWidth: true; elide: Text.ElideMiddle }
@@ -249,12 +217,6 @@ ApplicationWindow {
                                         text: new Date(modelData.modified * 1000).toLocaleString(Qt.locale(), "d MMM yyyy HH:mm")
                                         opacity: 0.6
                                         Layout.preferredWidth: 140
-                                    }
-                                    Button {
-                                        visible: modelData.dir
-                                        flat: true
-                                        text: "Open ›"
-                                        onClicked: mgr.openFolder(modelData.name)
                                     }
                                 }
                             }
@@ -289,8 +251,8 @@ ApplicationWindow {
             ColumnLayout {
                 anchors.fill: parent
                 RowLayout {
-                    Label { text: "Log"; font.bold: true; Layout.fillWidth: true }
-                    Button { text: "Clear"; flat: true; onClicked: mgr.clearLog() }
+                    Label { text: "Log"; Layout.fillWidth: true }
+                    Button { text: "Clear"; onClicked: mgr.clearLog() }
                 }
                 ScrollView {
                     id: logScroll
@@ -300,7 +262,6 @@ ApplicationWindow {
                         readOnly: true
                         text: mgr.log
                         font.family: "Consolas"
-                        font.pixelSize: 12
                         wrapMode: TextEdit.Wrap
                         onTextChanged: cursorPosition = length
                     }

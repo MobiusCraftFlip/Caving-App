@@ -6,9 +6,9 @@ mod manager;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 fn main() {
-    // Material style (dark theme is set in QML), unless the user picked a style.
+    // Plain desktop look (box buttons, system palette) unless the user picked a style.
     if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
-        std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Material");
+        std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Fusion");
     }
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();
