@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -60,8 +61,8 @@ fun LibraryBrowser(
     onError: (String) -> Unit = {},
     /** Paths marked as favourites (shown with a star). */
     favourites: Set<String> = emptySet(),
-    /** Entries pinned in a "Favourites" section above the folder contents. */
-    pinned: List<Entry> = emptyList(),
+    /** Entries pinned in a "Favourites" section above the folder contents; null while still loading. */
+    pinned: List<Entry>? = emptyList(),
     /** Long-press action when not [editable] (e.g. toggle favourite in cave mode). */
     onLongPress: ((Entry) -> Unit)? = null,
 ) {
@@ -83,6 +84,13 @@ fun LibraryBrowser(
     }
 
     val list = entries ?: return
+    // Wait for favourites too, so the list never opens scrolled past them.
+    val pinned = pinned ?: return
+    val listState = rememberLazyListState()
+    // If favourites change while near the top, keep the Favourites section in view.
+    LaunchedEffect(pinned.map { it.relPath }) {
+        if (pinned.isNotEmpty() && listState.firstVisibleItemIndex <= pinned.size + 2) listState.scrollToItem(0)
+    }
     if (list.isEmpty() && pinned.isEmpty()) {
         Box(modifier.padding(contentPadding)) {
             CenteredMessage(if (editable) "Empty folder.\nUse the menu to import files or add a note." else "Empty folder.")
@@ -133,7 +141,7 @@ fun LibraryBrowser(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 
-    LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
+    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         if (pinned.isNotEmpty()) {
             item(key = "hdr:fav") { SectionHeader("Favourites") }
             items(pinned, key = { "fav:" + it.relPath }) { e -> EntryRow(e, "fav") }

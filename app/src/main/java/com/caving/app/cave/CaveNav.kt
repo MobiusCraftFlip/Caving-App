@@ -185,7 +185,7 @@ private fun CaveBrowse(
     val version by container.library.version.collectAsState()
     // All favourites, pinned at the top of the trip folder and of the library root.
     val showPinned = isTripRoot || rel.isEmpty()
-    val pinned by produceState(emptyList<Entry>(), favourites, version, showPinned) {
+    val pinned by produceState<List<Entry>?>(null, favourites, version, showPinned) {
         value = if (!showPinned) emptyList() else favourites
             .mapNotNull { container.library.entryFor(it) }
             .sortedBy { it.name.lowercase() }
