@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2d5a73"/>
+      <stop offset="1" stop-color="#16303f"/>
+    </linearGradient>
+    <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a7560"/>
+      <stop offset="1" stop-color="#5b4a3b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffe9a3" stop-opacity="0.95"/>
+      <stop offset="0.35" stop-color="#ffc24a" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffb02e" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile"><rect width="256" height="256" rx="52"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#sky)"/>
+    <!-- hillside -->
+    <path d="M0 96 C40 70 80 62 120 74 C160 86 200 58 256 70 V256 H0 Z" fill="url(#rock)"/>
+    <path d="M0 96 C40 70 80 62 120 74 C160 86 200 58 256 70" fill="none" stroke="#a8927a" stroke-width="5" stroke-linecap="round"/>
+    <!-- cave entrance -->
+    <path d="M52 256 V180 C52 128 86 102 128 102 C170 102 204 128 204 180 V256 Z" fill="#120d0a"/>
+    <!-- stalactites -->
+    <path d="M96 112 l7 22 l7 -26 Z M132 102 l6 18 l6 -17 Z M160 110 l5 16 l6 -11 Z" fill="#5b4a3b"/>
+    <!-- lamp glow -->
+    <circle cx="128" cy="190" r="58" fill="url(#glow)"/>
+    <circle cx="128" cy="190" r="13" fill="#fff6d6"/>
+  </g>
+</svg>

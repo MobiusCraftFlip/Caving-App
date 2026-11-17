@@ -15,6 +15,15 @@ android {
         versionName = "0.1.0"
     }
 
+    // A debug.keystore in the project folder (gitignored) signs builds on every machine alike, so
+    // an APK built on Linux installs over one built on Windows. Otherwise ~/.android's is used.
+    signingConfigs {
+        getByName("debug") {
+            val shared = rootProject.file("debug.keystore")
+            if (shared.exists()) storeFile = shared
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true

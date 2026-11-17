@@ -10,3 +10,4 @@
 .cxx/
 *.apk
 /surveys/
+/debug.keystore

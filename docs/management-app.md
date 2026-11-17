@@ -1,6 +1,6 @@
 # Caving Manager (desktop)
 
-`management_app/` is a Windows desktop utility, written in Rust with a Qt 6 / QML UI via
+`management_app/` is a desktop utility (Windows and Linux), written in Rust with a Qt 6 / QML UI via
 [cxx-qt](https://github.com/KDAB/cxx-qt). Over USB it:
 
 - installs the caving app from an APK, or builds the debug APK with Gradle and installs it
@@ -39,8 +39,12 @@ described in [library-and-viewers.md](library-and-viewers.md#converting-pdf-rout
 | `src/adb.rs` | Everything that talks to `adb`, plus parsing; unit tests |
 | `src/preview.rs` | Viewer support: file kinds, Markdown → HTML with embedded pictures extracted, file URLs; unit tests |
 | `qml/main.qml` | The window: phone picker, app panel, file list, log |
-| `build.rs` | cxx-qt build: QML module `com.caving.manager` |
-| `run.ps1` / `deploy.ps1` | Build and run / standalone release in `dist\` with the Qt DLLs |
+| `src/app_icon.rs` / `src/app_icon.h` | Sets the window icon and the desktop file name (`caving-manager`, which Wayland uses to find the icon) |
+| `icons/` | `caving-manager.svg` is the source; the PNGs (16–256 px, in `icons.qrc`) and `.ico` are rendered from it |
+| `build.rs` | cxx-qt build: QML module `com.caving.manager`, the icon resources, and on Windows the exe icon (`embed-resource`) |
+| `run.ps1` / `deploy.ps1` | Windows: build and run / standalone release in `dist\` with the Qt DLLs |
+| `run.sh` | Linux: build and run against the system Qt |
+| `install-desktop.sh` | Linux: release build, then an app-menu entry and icons in `~/.local/share` |
 
 ## How it reaches the app's private files
 
@@ -89,9 +93,34 @@ QML button ──▶ Manager::invokable (Qt thread)
 ## Finding adb, the APK and Java
 
 - **adb**: `$ADB`, then `sdk.dir` from the project's `local.properties` (searched upward from the
-  working directory and the exe), then `$ANDROID_HOME` / `$ANDROID_SDK_ROOT`, then `PATH`.
+  working directory and the exe), then `$ANDROID_HOME` / `$ANDROID_SDK_ROOT`, then `PATH`, then
+  the copy the manager downloaded (below).
 - **APK**: defaults to `app/build/outputs/apk/debug/app-debug.apk` if it exists.
-- **Gradle's Java**: `$JAVA_HOME`, or Android Studio's bundled `jbr`.
+- **Gradle's Java**: `$JAVA_HOME`, or Android Studio's bundled `jbr`, else `java` on `PATH`.
+- **Gradle's SDK**: `local.properties`, else `$ANDROID_HOME`; if that's unset the manager sets it to
+  Android Studio's default SDK folder (`~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`).
+
+## Downloading adb
+
+If no adb is found, the toolbar shows **Install adb…**. After a confirmation that links to the
+Android SDK License Agreement, `src/adb_install.rs`:
+
+1. reads Google's SDK index (`dl.google.com/android/repository/repository2-3.xml`) and picks the
+   newest **stable** (`channel-0`) `platform-tools` archive for this OS
+2. downloads it and checks its size and SHA-1 against the index (nothing is unpacked otherwise)
+3. unpacks it into a staging folder (refusing entries that escape it), then swaps it in as
+   `platform-tools` in the per-user folder:
+   - Linux: `$XDG_DATA_HOME/caving-manager` (usually `~/.local/share/caving-manager`)
+   - Windows: `%LOCALAPPDATA%\CavingManager`
+4. finds devices again
+
+An adb that's already installed always wins, so the download is only used on PCs without one.
+When the downloaded copy is in use the button becomes **Update adb…**, which stops its adb server
+(so Windows releases the files) and replaces it.
+
+It can't install what needs admin rights: udev rules on Linux, or a phone's USB driver on Windows.
+On Linux, a phone without udev rules shows as "no permissions" in `adb devices`; the manager
+recognises that and says to install them (e.g. the `android-udev` package) and replug.
 
 ## Building
 

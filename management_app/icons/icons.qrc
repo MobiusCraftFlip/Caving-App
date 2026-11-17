@@ -1,0 +1,11 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file>caving-manager-16.png</file>
+    <file>caving-manager-24.png</file>
+    <file>caving-manager-32.png</file>
+    <file>caving-manager-48.png</file>
+    <file>caving-manager-64.png</file>
+    <file>caving-manager-128.png</file>
+    <file>caving-manager-256.png</file>
+  </qresource>
+</RCC>
