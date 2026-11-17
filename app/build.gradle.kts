@@ -15,12 +15,16 @@ android {
         versionName = "0.1.0"
     }
 
-    // A debug.keystore in the project folder (gitignored) signs builds on every machine alike, so
-    // an APK built on Linux installs over one built on Windows. Otherwise ~/.android's is used.
+    // The shared debug key signs builds on every machine alike, so an APK built on Linux installs
+    // over one built on Windows: debug.keystore in the project folder (gitignored), else the file
+    // named by `caving.debugKeystore` in ~/.gradle/gradle.properties. Otherwise ~/.android's is used.
     signingConfigs {
         getByName("debug") {
-            val shared = rootProject.file("debug.keystore")
-            if (shared.exists()) storeFile = shared
+            val shared = listOfNotNull(
+                rootProject.file("debug.keystore"),
+                providers.gradleProperty("caving.debugKeystore").orNull?.let { file(it) },
+            ).firstOrNull { it.exists() }
+            if (shared != null) storeFile = shared
         }
     }
 
