@@ -114,9 +114,10 @@ folder itself when it isn't set, and uses `java` from `PATH`.
 
 **Signing:** each machine has its own debug key (`~/.android/debug.keystore`), and an APK signed
 with one won't install over the other ("signatures do not match"); uninstalling first deletes the
-app's library. So `app/build.gradle.kts` signs with `debug.keystore` in the project folder when
-it exists (gitignored; it's the Windows machine's key), and both machines sign alike. Without it,
-Gradle uses the machine's own key.
+app's library. So `app/build.gradle.kts` signs with the shared key (the Windows machine's), taken from
+`debug.keystore` in the project folder (gitignored) or, failing that, the file named by
+`caving.debugKeystore` in `~/.gradle/gradle.properties` (on the Linux machine:
+`~/.android/caving-app-debug.keystore`). Without either, Gradle uses the machine's own key.
 
 The ignored `device_round_trip` test creates `__manager_test` in the phone's library, then:
 uploads a file and a nested folder (including a name with an apostrophe), lists them, renames
