@@ -42,11 +42,12 @@ pub struct RemoteEntry {
 
 pub type Result<T> = std::result::Result<T, String>;
 
-/// Locates adb: $ADB, the SDK named in the project's local.properties, $ANDROID_HOME, then PATH.
-pub fn find_adb() -> PathBuf {
+/// Locates adb: $ADB, the SDK named in the project's local.properties, $ANDROID_HOME,
+/// Android Studio's default SDK folder, PATH, then the copy the manager downloaded itself. `None` if there's no adb anywhere.
+pub fn locate_adb() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
     if let Ok(p) = std::env::var("ADB") {
-        return PathBuf::from(p);
+        return Some(PathBuf::from(p));
     }
     let mut candidates = Vec::new();
     if let Some(sdk) = sdk_from_local_properties() {
@@ -57,13 +58,34 @@ pub fn find_adb() -> PathBuf {
             candidates.push(PathBuf::from(v));
         }
     }
-    for sdk in candidates {
-        let p = sdk.join("platform-tools").join(exe);
-        if p.exists() {
-            return p;
-        }
-    }
-    PathBuf::from(exe)
+    candidates.extend(default_sdk());
+    let sdk_adb = candidates.into_iter().map(|sdk| sdk.join("platform-tools").join(exe));
+    let path_adb = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).map(|d| d.join(exe)).collect::<Vec<_>>())
+        .unwrap_or_default();
+    sdk_adb.chain(path_adb).chain(crate::adb_install::managed_adb()).find(|p| p.is_file())
+}
+
+/// Where Android Studio puts the SDK by default, if it's there.
+pub fn default_sdk() -> Option<PathBuf> {
+    let p = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Android").join("Sdk")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library/Android/sdk")
+    } else {
+        PathBuf::from(std::env::var_os("HOME")?).join("Android/Sdk")
+    };
+    p.join("platforms").is_dir().then_some(p)
+}
+
+/// [locate_adb], or plain "adb" (which will fail with a clear error) if there's none.
+pub fn find_adb() -> PathBuf {
+    locate_adb().unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "adb.exe" } else { "adb" }))
+}
+
+/// True if `adb` is the copy the manager downloaded.
+pub fn is_managed(adb: &Path) -> bool {
+    crate::adb_install::managed_adb().is_some_and(|m| m == adb)
 }
 
 /// Walks up from the working directory and the executable looking for the Android
@@ -423,7 +445,16 @@ pub fn parse_devices(out: &str) -> Vec<Device> {
         .filter_map(|l| {
             let mut parts = l.split_whitespace();
             let serial = parts.next()?.to_string();
-            let state = parts.next()?.to_string();
+            let mut state = parts.next()?.to_string();
+            // Linux without udev rules: "no permissions (missing udev rules? ...); see [...]".
+            if state == "no" {
+                state = "no permissions".into();
+                for p in parts.by_ref() {
+                    if p.ends_with(']') {
+                        break;
+                    }
+                }
+            }
             let model = parts
                 .find_map(|p| p.strip_prefix("model:"))
                 .map(|m| m.replace('_', " "))
@@ -485,6 +516,8 @@ mod tests {
         assert_eq!(d.len(), 2);
         assert_eq!(d[0], Device { serial: "ABC123XYZ".into(), state: "device".into(), model: "SM S911B".into() });
         assert_eq!(d[1].state, "offline");
+        let out = "List of devices attached\nABC123XYZ            no permissions (missing udev rules? user is in the plugdev group); see [http://developer.android.com/tools/device.html] usb:1-2 transport_id:3\n";
+        assert_eq!(parse_devices(out)[0].state, "no permissions");
     }
 
     #[test]

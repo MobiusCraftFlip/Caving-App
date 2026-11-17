@@ -76,6 +76,13 @@ ApplicationWindow {
             }
             Button { text: "Refresh"; enabled: !mgr.busy; onClicked: mgr.refreshDevices() }
             Item { Layout.fillWidth: true }
+            Button {
+                text: mgr.adbManaged ? "Update adb…" : "Install adb…"
+                visible: !mgr.adbFound || mgr.adbManaged
+                highlighted: !mgr.adbFound
+                enabled: !mgr.busy
+                onClicked: adbDialog.open()
+            }
         }
     }
 
@@ -363,6 +370,31 @@ ApplicationWindow {
                   win.selectedNames().slice(0, 8).join("\n") + (win.selectedCount > 8 ? "\n…" : "")
         }
         onAccepted: mgr.deleteEntries(JSON.stringify(win.selectedNames()))
+    }
+
+    Dialog {
+        id: adbDialog
+        title: mgr.adbManaged ? "Update adb?" : "Download adb from Google?"
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Label {
+            width: 440
+            wrapMode: Text.WordWrap
+            textFormat: Text.StyledText
+            onLinkActivated: link => Qt.openUrlExternally(link)
+            text: (mgr.adbManaged
+                    ? "This downloads the newest stable Android SDK Platform-Tools from Google and replaces the copy the manager installed earlier."
+                    : "The manager needs <b>adb</b> to talk to the phone, and none was found on this PC. " +
+                      "It can download Google's Android SDK Platform-Tools (about 10 MB) into your user folder.") +
+                  "<br><br>The download is checked against the size and SHA-1 in Google's SDK index. " +
+                  "Platform-Tools are covered by the <a href=\"https://developer.android.com/studio/terms\">Android SDK License Agreement</a>; " +
+                  "pressing OK means you accept it." +
+                  (Qt.platform.os === "linux"
+                    ? "<br><br>On Linux the phone also needs udev rules (e.g. the <i>android-udev</i> package), which need root and can't be installed from here."
+                    : "")
+        }
+        onAccepted: mgr.installAdb()
     }
 
     // ---------- Viewer ----------

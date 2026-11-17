@@ -23,6 +23,8 @@ pub mod qobject {
         #[qproperty(QString, status)]
         #[qproperty(QString, log)]
         #[qproperty(QString, adb_path)]
+        #[qproperty(bool, adb_found)]
+        #[qproperty(bool, adb_managed)]
         #[qproperty(QString, devices_json)]
         #[qproperty(QString, device)]
         #[qproperty(QString, app_version)]
@@ -45,6 +47,8 @@ pub mod qobject {
         fn refresh_devices(self: Pin<&mut Manager>);
         #[qinvokable]
         fn select_device(self: Pin<&mut Manager>, serial: &QString);
+        #[qinvokable]
+        fn install_adb(self: Pin<&mut Manager>);
 
         #[qinvokable]
         fn set_apk_url(self: Pin<&mut Manager>, url: &QString);
@@ -93,6 +97,10 @@ pub struct ManagerRust {
     status: QString,
     log: QString,
     adb_path: QString,
+    /// adb exists somewhere (see `adb::locate_adb`).
+    adb_found: bool,
+    /// The adb in use is the copy the manager downloaded, so it can update it.
+    adb_managed: bool,
     devices_json: QString,
     device: QString,
     app_version: QString,
@@ -114,11 +122,14 @@ pub struct ManagerRust {
 impl Default for ManagerRust {
     fn default() -> Self {
         let apk = adb::default_apk().map(|p| p.display().to_string()).unwrap_or_default();
+        let adb = adb::locate_adb();
         Self {
             busy: false,
             status: QString::from("Starting…"),
             log: QString::default(),
-            adb_path: QString::from(&adb::find_adb().display().to_string()),
+            adb_path: QString::from(&adb.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "not found".into())),
+            adb_found: adb.is_some(),
+            adb_managed: adb.as_deref().is_some_and(adb::is_managed),
             devices_json: QString::from("[]"),
             device: QString::default(),
             app_version: QString::default(),
@@ -143,6 +154,8 @@ enum Outcome {
     Devices(Vec<adb::Device>, Option<String>),
     Version(Option<String>),
     Preview(Preview),
+    /// adb was downloaded; the message to show.
+    AdbInstalled(String),
 }
 
 /// A file downloaded and prepared for the viewer.
@@ -222,6 +235,10 @@ impl qobject::Manager {
                         o.as_mut().append_log(m);
                     }
                     Ok(Outcome::Devices(devices, chosen)) => o.as_mut().apply_devices(devices, chosen),
+                    Ok(Outcome::AdbInstalled(m)) => {
+                        o.as_mut().append_log(m);
+                        o.as_mut().refresh_devices();
+                    }
                     Ok(Outcome::Preview(p)) => {
                         o.as_mut().set_preview_kind(QString::from(&p.kind));
                         o.as_mut().set_preview_title(QString::from(&p.title));
@@ -284,7 +301,13 @@ impl qobject::Manager {
                 self.as_mut().set_device(QString::default());
                 self.as_mut().set_entries_json(QString::from("[]"));
                 self.as_mut().set_app_version(QString::default());
-                let msg = if devices.iter().any(|d| d.state == "unauthorized") {
+                let msg = if devices.iter().any(|d| d.state == "no permissions") {
+                    if cfg!(target_os = "linux") {
+                        "Phone found, but this user isn't allowed to use it. Install udev rules for Android (e.g. the android-udev package), then unplug and replug the phone."
+                    } else {
+                        "Phone found, but adb has no permission to use it."
+                    }
+                } else if devices.iter().any(|d| d.state == "unauthorized") {
                     "Phone found but not authorised: unlock it and accept the USB debugging prompt."
                 } else if devices.is_empty() {
                     "No phone connected. Plug it in with USB debugging enabled."
@@ -340,7 +363,8 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-/// Android Studio's bundled JDK, used for Gradle if JAVA_HOME isn't set.
+/// Android Studio's bundled JDK, used for Gradle if JAVA_HOME isn't set (otherwise Gradle
+/// uses `java` from PATH).
 fn find_java_home() -> Option<PathBuf> {
     if let Ok(j) = std::env::var("JAVA_HOME") {
         return Some(PathBuf::from(j));
@@ -352,7 +376,32 @@ fn find_java_home() -> Option<PathBuf> {
 }
 
 impl qobject::Manager {
-    pub fn refresh_devices(self: Pin<&mut Self>) {
+    /// Looks for adb again (it may have been installed meanwhile) and updates the properties.
+    /// Returns whether one was found.
+    fn update_adb_state(mut self: Pin<&mut Self>) -> bool {
+        let adb = adb::locate_adb();
+        let text = adb.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "not found".into());
+        self.as_mut().set_adb_path(QString::from(&text));
+        self.as_mut().set_adb_managed(adb.as_deref().is_some_and(adb::is_managed));
+        self.as_mut().set_adb_found(adb.is_some());
+        adb.is_some()
+    }
+
+    pub fn refresh_devices(mut self: Pin<&mut Self>) {
+        if *self.busy() {
+            self.as_mut().append_log("Busy, please wait for the current task to finish.".into());
+            return;
+        }
+        if !self.as_mut().update_adb_state() {
+            self.as_mut().set_devices_json(QString::from("[]"));
+            self.as_mut().set_device(QString::default());
+            self.as_mut().set_entries_json(QString::from("[]"));
+            self.as_mut().set_app_version(QString::default());
+            let msg = "adb wasn't found. Use \"Install adb\" to download it from Google, or install Android platform-tools yourself.";
+            self.as_mut().set_status(QString::from(msg));
+            self.as_mut().append_log(msg.into());
+            return;
+        }
         let current = self.serial();
         self.spawn_job("Looking for phones", false, move |adb, _| {
             let devices = adb.devices()?;
@@ -362,6 +411,17 @@ impl qobject::Manager {
                 .filter(|c| usable.iter().any(|d| &d.serial == c))
                 .or_else(|| usable.first().map(|d| d.serial.clone()));
             Ok(Outcome::Devices(devices, chosen))
+        });
+    }
+
+    /// Downloads Google's platform-tools into the per-user folder (or updates that copy).
+    pub fn install_adb(self: Pin<&mut Self>) {
+        let label = if *self.adb_managed() { "Updating adb" } else { "Downloading adb from Google" };
+        self.spawn_job(label, false, move |_, log| {
+            let rel = crate::adb_install::latest_release()?;
+            log(format!("Newest stable platform-tools: {}", rel.version));
+            let path = crate::adb_install::install(&rel, &*log)?;
+            Ok(Outcome::AdbInstalled(format!("Installed platform-tools {} at {}", rel.version, path.display())))
         });
     }
 
@@ -400,6 +460,13 @@ impl qobject::Manager {
             cmd.current_dir(&root).args(["assembleDebug", "--console=plain", "-q"]);
             if let Some(j) = find_java_home() {
                 cmd.env("JAVA_HOME", j);
+            }
+            // local.properties may name another machine's SDK (it's shared with Windows); Gradle
+            // falls back to ANDROID_HOME when that path doesn't exist.
+            if std::env::var_os("ANDROID_HOME").is_none() && std::env::var_os("ANDROID_SDK_ROOT").is_none() {
+                if let Some(sdk) = adb::default_sdk() {
+                    cmd.env("ANDROID_HOME", sdk);
+                }
             }
             #[cfg(windows)]
             {

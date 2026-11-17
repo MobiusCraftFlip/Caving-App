@@ -12,6 +12,7 @@ File management uses `adb shell run-as com.caving.app`, which only works with a 
 of the caving app (the one `gradlew assembleDebug` produces).
 
 `adb` is found via `$ADB`, then the SDK in the project's `local.properties`, `$ANDROID_HOME`, then `PATH`.
+If there's none, **Install adb…** downloads Google's platform-tools (checked against Google's SHA-1) into a per-user folder.
 
 ## Build & run
 
@@ -24,6 +25,9 @@ Needs Rust (MSVC toolchain), Qt 6.8 for MSVC 2022 with the `qtpdf` module, and V
 ```
 
 Qt is expected at `D:\Qt\6.8.3\msvc2022_64`; set `QT_DIR` to override.
+
+On Linux, install Qt 6 (with QtPdf), `android-tools` and PyMuPDF from your distro, then `./run.sh [--release]`.
+See [docs/building-and-testing.md](../docs/building-and-testing.md#linux).
 
 ## Tests
 

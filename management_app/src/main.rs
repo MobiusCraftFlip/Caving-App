@@ -1,6 +1,8 @@
 //! Caving Manager: installs the Caving Android app and manages its offline library over ADB.
 
 mod adb;
+mod app_icon;
+mod adb_install;
 mod manager;
 mod preview;
 
@@ -12,6 +14,7 @@ fn main() {
         std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Fusion");
     }
     let mut app = QGuiApplication::new();
+    app_icon::ffi::set_app_icon();
     let mut engine = QQmlApplicationEngine::new();
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/qt/qml/com/caving/manager/qml/main.qml"));

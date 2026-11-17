@@ -64,8 +64,59 @@ cd management_app
 .\run.ps1 -Release    # optimised build + run
 .\deploy.ps1          # release + windeployqt into .\dist (runs without Qt installed)
 cargo test            # unit tests (set QMAKE and PATH as run.ps1 does)
-cargo test -- --ignored   # round trip against a connected phone
+cargo test -- --ignored   # round trip against a connected phone, and a real platform-tools download (Linux)
 ```
+
+### Linux
+
+Builds against the system Qt 6 (6.11 tested on CachyOS/Arch, where QtPdf ships in
+`qt6-webengine`). Needs Rust, a C++ compiler, and:
+
+```sh
+sudo pacman -S --needed qt6-base qt6-declarative qt6-webengine android-tools python-pymupdf
+cd management_app
+./run.sh              # debug build + run
+./run.sh --release    # optimised build + run
+QMAKE=qmake6 cargo test
+./install-desktop.sh  # release build + app-menu entry with the icon
+```
+
+After editing `icons/caving-manager.svg`, re-render the PNGs and `.ico`:
+
+```sh
+cd management_app/icons
+for s in 16 24 32 48 64 128 256; do rsvg-convert -w $s -h $s caving-manager.svg -o caving-manager-$s.png; done
+magick caving-manager-{16,24,32,48,64,128,256}.png caving-manager.ico
+```
+
+The Android app uses the same artwork as an adaptive icon (`app/src/main/res/mipmap-anydpi-v26/`):
+`drawable/ic_launcher_background.xml` (the sky), `ic_launcher_foreground.xml` (the scene, in the
+SVG's coordinates offset by 34 so the 256 tile fills the visible 72 dp) and
+`ic_launcher_monochrome.xml` (Android 13 themed icons). Copy changes to the SVG's paths across by hand.
+
+The Windows `sdk.dir` in `local.properties` doesn't exist on Linux, so adb is found on `PATH`
+(or set `$ADB` / `$ANDROID_HOME`). Without `android-tools`, the manager's **Install adb…** downloads
+Google's platform-tools instead (see [management-app.md](management-app.md#downloading-adb)). The phone needs a udev rule for non-root access; Arch's
+`android-udev` package provides one.
+
+Building the Android app on Linux needs a JDK 17–25 (`sudo pacman -S jdk21-openjdk`) and the
+Android SDK (platform 36, build-tools), e.g. Android Studio's default `~/Android/Sdk`.
+`local.properties` names the Windows SDK and is shared with Windows, so leave it alone: Gradle
+falls back to `$ANDROID_HOME` when that path doesn't exist.
+
+```sh
+ANDROID_HOME=~/Android/Sdk ./gradlew assembleDebug
+ANDROID_HOME=~/Android/Sdk ./gradlew testDebugUnitTest
+```
+
+The manager's **Build debug APK & install** sets `ANDROID_HOME` to Android Studio's default SDK
+folder itself when it isn't set, and uses `java` from `PATH`.
+
+**Signing:** each machine has its own debug key (`~/.android/debug.keystore`), and an APK signed
+with one won't install over the other ("signatures do not match"); uninstalling first deletes the
+app's library. So `app/build.gradle.kts` signs with `debug.keystore` in the project folder when
+it exists (gitignored; it's the Windows machine's key), and both machines sign alike. Without it,
+Gradle uses the machine's own key.
 
 The ignored `device_round_trip` test creates `__manager_test` in the phone's library, then:
 uploads a file and a nested folder (including a name with an apostrophe), lists them, renames

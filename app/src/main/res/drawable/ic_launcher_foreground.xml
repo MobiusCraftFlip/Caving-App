@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drawn in the desktop icon's 256-unit coordinates, offset by 34 so the 256 tile fills the
+     visible 72 dp of the 108 dp canvas; the hillside runs out to the canvas edges. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="324" android:viewportHeight="324">
+    <group android:translateX="34" android:translateY="34">
+        <!-- hillside -->
+        <path android:pathData="M-34,100 L0,96 C40,70 80,62 120,74 C160,86 200,58 256,70 L290,66 V290 H-34 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="62"
+                    android:endX="0" android:endY="256"
+                    android:startColor="#FF8A7560" android:endColor="#FF5B4A3B"/>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M-34,100 L0,96 C40,70 80,62 120,74 C160,86 200,58 256,70 L290,66"
+            android:strokeColor="#FFA8927A" android:strokeWidth="5" android:strokeLineCap="round"/>
+        <!-- cave entrance -->
+        <path android:fillColor="#FF120D0A"
+            android:pathData="M52,290 V180 C52,128 86,102 128,102 C170,102 204,128 204,180 V290 Z"/>
+        <!-- stalactites -->
+        <path android:fillColor="#FF5B4A3B"
+            android:pathData="M96,112 l7,22 l7,-26 Z M132,102 l6,18 l6,-17 Z M160,110 l5,16 l6,-11 Z"/>
+        <!-- lamp glow -->
+        <path android:pathData="M128,190 m-58,0 a58,58 0 1,0 116,0 a58,58 0 1,0 -116,0">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="128" android:centerY="190"
+                    android:gradientRadius="58">
+                    <item android:offset="0" android:color="#F2FFE9A3"/>
+                    <item android:offset="0.35" android:color="#8CFFC24A"/>
+                    <item android:offset="1" android:color="#00FFB02E"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#FFFFF6D6"
+            android:pathData="M128,190 m-13,0 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0"/>
+    </group>
+</vector>

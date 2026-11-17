@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the cave entrance outline with the lamp, in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="324" android:viewportHeight="324">
+    <group android:translateX="34" android:translateY="34">
+        <path android:fillColor="#FF000000" android:fillType="evenOdd"
+            android:pathData="M30,236 V180 C30,112 76,80 128,80 C180,80 226,112 226,180 V236 H204 V180 C204,128 170,102 128,102 C86,102 52,128 52,180 V236 Z"/>
+        <path android:fillColor="#FF000000"
+            android:pathData="M96,112 l7,22 l7,-26 Z M132,102 l6,18 l6,-17 Z M160,110 l5,16 l6,-11 Z"/>
+        <path android:fillColor="#FF000000"
+            android:pathData="M128,190 m-18,0 a18,18 0 1,0 36,0 a18,18 0 1,0 -36,0"/>
+    </group>
+</vector>
