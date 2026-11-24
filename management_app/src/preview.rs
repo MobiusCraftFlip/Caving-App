@@ -5,7 +5,7 @@ use base64::Engine;
 use pulldown_cmark::{html, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::path::Path;
 
-/// "pdf", "image", "markdown", "text", or "other" (not previewable).
+/// "pdf", "image", "markdown", "text", "toml" (opened in an editor), or "other" (not previewable).
 pub fn kind_of(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
@@ -13,8 +13,32 @@ pub fn kind_of(name: &str) -> &'static str {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" => "image",
         "md" | "markdown" => "markdown",
         "txt" | "text" => "text",
+        "toml" => "toml",
         _ => "other",
     }
+}
+
+/// An image's stored size and EXIF orientation, for the viewer's deep zoom (which decodes regions
+/// of the stored pixels and turns them itself): `{"w", "h", "quarter"}`, `quarter` being the
+/// clockwise turn (0, 90, 180, 270) that shows it upright. `None` if the size can't be read or
+/// the orientation is a mirrored one; the viewer then shows a plain downscaled image.
+pub fn image_info(path: &Path) -> Option<serde_json::Value> {
+    let size = imagesize::size(path).ok()?;
+    let orientation = exif_orientation(path).unwrap_or(1);
+    let quarter = match orientation {
+        1 => 0,
+        3 => 180,
+        6 => 90,
+        8 => 270,
+        _ => return None,
+    };
+    Some(serde_json::json!({"w": size.width, "h": size.height, "quarter": quarter}))
+}
+
+fn exif_orientation(path: &Path) -> Option<u32> {
+    let file = std::fs::File::open(path).ok()?;
+    let exif = exif::Reader::new().read_from_container(&mut std::io::BufReader::new(file)).ok()?;
+    exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?.value.get_uint(0)
 }
 
 /// A heading for the viewer's contents list.
@@ -139,6 +163,18 @@ mod tests {
         assert!(!html.contains("Picture, page 2"));
         assert!(html.contains("<strong>bold</strong>"));
         assert!(dir.join("picture1.png").exists());
+    }
+
+    #[test]
+    fn image_sizes() {
+        let dir = std::env::temp_dir().join("caving_preview_info");
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+            .unwrap();
+        std::fs::write(dir.join("a.png"), png).unwrap();
+        assert_eq!(image_info(&dir.join("a.png")).unwrap(), serde_json::json!({"w": 1, "h": 1, "quarter": 0}));
+        assert!(image_info(&dir.join("missing.png")).is_none());
     }
 
     #[test]
