@@ -174,6 +174,14 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// A library path of something in the library (not the root): every part a valid name.
+pub fn check_rel(rel: &str) -> Result<()> {
+    if rel.is_empty() {
+        return Err("The library itself can't be moved".into());
+    }
+    rel.split('/').try_for_each(validate_name)
+}
+
 fn library_path(rel: &str) -> String {
     if rel.is_empty() { LIBRARY.to_string() } else { format!("{LIBRARY}/{rel}") }
 }
@@ -275,61 +283,55 @@ impl Adb {
         Ok(parse_listing(&self.run_as(&script)?))
     }
 
-    fn types_path(dir: &str) -> String {
-        format!("{}/{TYPES_FILE}", library_path(dir))
+    /// Reads a small text file in library folder `dir`; `None` if there's no such file.
+    pub fn read_text(&self, dir: &str, name: &str) -> Result<Option<String>> {
+        validate_name(name)?;
+        let path = sh_quote(&library_path(&join_rel(dir, name)));
+        let out = self.run_as(&format!("if [ -f {path} ]; then echo __FILE__; cat {path}; fi; true"))?;
+        Ok(out.split_once("__FILE__").map(|(_, t)| t.trim_start_matches('\r').strip_prefix('\n').unwrap_or(t).to_string()))
     }
 
-    /// Document types in library folder `dir`, as (name, type) pairs.
-    pub fn read_types(&self, dir: &str) -> Result<Vec<(String, String)>> {
-        let out = self.run_as(&format!("cat {} 2>/dev/null; true", sh_quote(&Self::types_path(dir))))?;
-        Ok(parse_types(&out))
-    }
-
-    fn write_types(&self, dir: &str, types: &[(String, String)]) -> Result<()> {
-        let path = Self::types_path(dir);
-        if types.is_empty() {
-            return self.run_as(&format!("rm -f {}", sh_quote(&path))).map(|_| ());
-        }
-        let mut sorted = types.to_vec();
-        sorted.sort();
-        let text: String = sorted.iter().map(|(n, t)| format!("{t}\t{n}\n")).collect();
-        let tmp = format!("{path}.tmp");
+    /// Writes a small text file in library folder `dir`, replacing it in one step (temp file, then rename).
+    pub fn write_text(&self, dir: &str, name: &str, text: &str) -> Result<()> {
+        validate_name(name)?;
+        let path = library_path(&join_rel(dir, name));
+        let tmp = format!("{}/.{name}.tmp", library_path(dir));
         self.run_as(&format!(
             "printf '%s' {text} > {tmp} && mv {tmp} {path}",
-            text = sh_quote(&text),
+            text = sh_quote(text),
             tmp = sh_quote(&tmp),
             path = sh_quote(&path)
         ))
         .map(|_| ())
     }
 
-    /// Marks files in `dir` as a document type; `None` clears the mark.
-    pub fn set_types(&self, dir: &str, names: &[String], doc_type: Option<&str>) -> Result<()> {
-        if let Some(t) = doc_type {
-            if !DOC_TYPES.contains(&t) {
-                return Err(format!("Unknown document type {t:?}"));
-            }
-        }
-        for n in names {
-            validate_name(n)?;
-        }
-        let mut types = self.read_types(dir)?;
-        types.retain(|(n, _)| !names.contains(n));
-        if let Some(t) = doc_type {
-            types.extend(names.iter().map(|n| (n.clone(), t.to_string())));
-        }
-        self.write_types(dir, &types)
+    /// Writes a file in the app's private `files` folder (outside the library), readable only by the app.
+    pub fn write_app_file(&self, name: &str, text: &str) -> Result<()> {
+        validate_name(name)?;
+        let path = format!("files/{name}");
+        let tmp = format!("files/.{name}.tmp");
+        self.run_as(&format!(
+            "umask 077 && mkdir -p files && printf '%s' {text} > {tmp} && mv {tmp} {path}",
+            text = sh_quote(text),
+            tmp = sh_quote(&tmp),
+            path = sh_quote(&path)
+        ))
+        .map(|_| ())
     }
 
-    /// Keeps the type file in step with a rename (`to` = Some) or delete (`to` = None).
-    fn update_type_name(&self, dir: &str, from: &str, to: Option<&str>) -> Result<()> {
-        let mut types = self.read_types(dir)?;
-        let before = types.clone();
-        types = types
-            .into_iter()
-            .filter_map(|(n, t)| if n == from { to.map(|to| (to.to_string(), t)) } else { Some((n, t)) })
-            .collect();
-        if types == before { Ok(()) } else { self.write_types(dir, &types) }
+    /// Every folder in the library (library paths).
+    pub fn folders(&self) -> Result<Vec<String>> {
+        let out = self.run_as(&format!("cd {} && find . -type d", sh_quote(LIBRARY)))?;
+        Ok(crate::library::folders_from(out.lines().map(|l| (l.trim_end_matches('\r').to_string(), true))))
+    }
+
+    /// Library paths of every file marked as a rigging topo.
+    pub fn find_topos(&self) -> Result<Vec<String>> {
+        let script = format!(
+            "cd {} && find . -name {TYPES_FILE} -exec grep -H \"^topo$(printf '\\t')\" {{}} + ; true",
+            sh_quote(LIBRARY)
+        );
+        Ok(crate::sidecar::parse_topo_grep(&self.run_as(&script)?))
     }
 
     pub fn make_dir(&self, parent: &str, name: &str) -> Result<()> {
@@ -337,23 +339,24 @@ impl Adb {
         self.run_as(&format!("mkdir -p {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
     }
 
-    pub fn rename(&self, parent: &str, from: &str, to: &str) -> Result<()> {
-        validate_name(from)?;
-        validate_name(to)?;
-        let src = library_path(&join_rel(parent, from));
-        let dst = library_path(&join_rel(parent, to));
+    /// Moves or renames a file or folder (library paths), refusing if something already has the new path.
+    pub fn move_entry(&self, from: &str, to: &str) -> Result<()> {
+        check_rel(from)?;
+        check_rel(to)?;
+        let src = library_path(from);
+        let dst = library_path(to);
         self.run_as(&format!(
             "[ -e {d} ] && {{ echo 'Something with that name already exists'; exit 1; }}; mv {s} {d}",
             s = sh_quote(&src),
             d = sh_quote(&dst)
-        ))?;
-        self.update_type_name(parent, from, Some(to))
+        ))
+        .map(|_| ())
     }
 
-    pub fn delete(&self, parent: &str, name: &str) -> Result<()> {
+    /// Removes a file or folder and everything in it.
+    pub fn remove(&self, parent: &str, name: &str) -> Result<()> {
         validate_name(name)?;
-        self.run_as(&format!("rm -rf {}", sh_quote(&library_path(&join_rel(parent, name)))))?;
-        self.update_type_name(parent, name, None)
+        self.run_as(&format!("rm -rf {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
     }
 
     /// Copies local files or folders into library folder `dest`.
@@ -428,6 +431,39 @@ impl Adb {
     }
 }
 
+impl crate::library::Library for Adb {
+    fn list(&self, rel: &str) -> Result<Vec<RemoteEntry>> {
+        Adb::list(self, rel)
+    }
+    fn read_text(&self, dir: &str, name: &str) -> Result<Option<String>> {
+        Adb::read_text(self, dir, name)
+    }
+    fn write_text(&self, dir: &str, name: &str, text: &str) -> Result<()> {
+        Adb::write_text(self, dir, name, text)
+    }
+    fn find_topos(&self) -> Result<Vec<String>> {
+        Adb::find_topos(self)
+    }
+    fn make_dir(&self, parent: &str, name: &str) -> Result<()> {
+        Adb::make_dir(self, parent, name)
+    }
+    fn move_entry(&self, from: &str, to: &str) -> Result<()> {
+        Adb::move_entry(self, from, to)
+    }
+    fn folders(&self) -> Result<Vec<String>> {
+        Adb::folders(self)
+    }
+    fn remove(&self, parent: &str, name: &str) -> Result<()> {
+        Adb::remove(self, parent, name)
+    }
+    fn upload(&self, locals: &[PathBuf], dest: &str, log: &mut dyn FnMut(String)) -> Result<usize> {
+        Adb::upload(self, locals, dest, log)
+    }
+    fn download(&self, parent: &str, names: &[String], dest: &Path) -> Result<usize> {
+        Adb::download(self, parent, names, dest)
+    }
+}
+
 fn split_exit(out: &str) -> (String, i32) {
     match out.rfind("__EXIT=") {
         Some(i) => {
@@ -495,13 +531,14 @@ pub fn parse_listing(out: &str) -> Vec<RemoteEntry> {
             Some(RemoteEntry { name, is_dir, size, modified, doc_type })
         })
         .collect();
-    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    crate::library::sort_entries(&mut entries);
     entries
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::Library;
 
     #[test]
     fn quoting() {
@@ -594,6 +631,12 @@ mod tests {
         assert_eq!(got, 2);
         assert_eq!(std::fs::read_to_string(out.join("renamed.md")).unwrap(), "hello");
         assert_eq!(std::fs::read_to_string(out.join("sub folder").join("x.txt")).unwrap(), "nested");
+
+        adb.move_to(dir, "renamed.md", &format!("{dir}/sub folder")).unwrap();
+        let moved = adb.list(&format!("{dir}/sub folder")).unwrap();
+        assert_eq!(moved.iter().find(|e| e.name == "renamed.md").unwrap().doc_type.as_deref(), Some("survey"));
+        assert!(adb.folders().unwrap().contains(&format!("{dir}/sub folder")));
+        assert!(adb.move_to("", dir, &format!("{dir}/sub folder")).is_err());
 
         adb.delete("", dir).unwrap();
         assert!(!adb.list("").unwrap().iter().any(|e| e.name == dir));
