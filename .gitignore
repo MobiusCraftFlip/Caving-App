@@ -11,3 +11,4 @@
 *.apk
 /surveys/
 /debug.keystore
+/aqtinstall.log

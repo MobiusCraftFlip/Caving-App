@@ -3,6 +3,7 @@ name = "caving-manager"
 version = "0.1.0"
 edition = "2021"
 description = "Desktop manager for the Caving Android app: install it and manage its library over ADB"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 cxx = "1.0"
