@@ -216,18 +216,16 @@ file per cave. Ease Gill caves go to the Ease Gill folder as `Rigging Topo - <ca
 needs `pypdf` and poppler's `pdftotext`. A page whose first line contains "Version:" starts a new
 cave; pull-through safety pages attach to the following cave.
 
-## Continuous integration (Jenkins)
+## Continuous integration (GitHub Actions)
 
-The [Jenkinsfile](../Jenkinsfile) at the root is a declarative pipeline. For each platform it runs
-`gradlew testDebugUnitTest` (with JUnit reports) and then `cargo test --locked` in
-`management_app/`, on agents chosen by label:
+[.github/workflows/test.yml](../.github/workflows/test.yml) runs on every push to `main`, every
+pull request, and by hand from the Actions tab. It has two jobs, each on `ubuntu-latest` and
+`windows-latest`:
 
-| Label | Needs |
+| Job | Does |
 |---|---|
-| `linux` | JDK 17–25, the Android SDK (`ANDROID_HOME`), Rust, a C++ compiler, Qt 6.8+ (`qmake6` or `qmake` on PATH, or `QMAKE`) |
-| `windows` | The same, with Rust's MSVC toolchain, Visual Studio's C++ build tools and Qt for MSVC, found by `qt-env.ps1` (`QT_DIR`, `QMAKE`, PATH or `C:\Qt`) |
+| Android unit tests | JDK 17 and the runner's Android SDK, then `gradlew testDebugUnitTest`. The HTML test report is uploaded when a test fails. |
+| Manager unit tests | Qt 6.8 with QtPdf (installed by `install-qt-action`, MSVC build on Windows) and stable Rust, then `cargo test --locked` in `management_app/` |
 
-Set up a **Pipeline** (or **Multibranch Pipeline**) job that reads `Jenkinsfile` from the
-repository. The build parameters **LINUX** and **WINDOWS** skip a platform, for example when
-there's no Windows agent. Only the plugins in Jenkins' suggested set are used (Pipeline, JUnit).
-The ignored tests, which need a phone or an S3 server, don't run.
+Gradle, Cargo and Qt downloads are cached between runs. The ignored tests, which need a phone or
+an S3 server, don't run.

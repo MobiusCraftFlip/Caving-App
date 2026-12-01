@@ -101,7 +101,7 @@ The first version of the app and the manager.
   `~/.gradle/gradle.properties`) signs debug builds the same way on every machine.
 - Licensed under the GNU General Public License v3.0 or later. `LICENSES/` holds the licence
   text and the licences of the third-party software used.
-- A Jenkins pipeline (`Jenkinsfile`) runs the Android and manager unit tests on Linux and
-  Windows.
+- A GitHub Actions workflow (`.github/workflows/test.yml`) runs the Android and manager unit
+  tests on Linux and Windows.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main
