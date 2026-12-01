@@ -8,6 +8,7 @@ import com.caving.app.comms.SmsSender
 import com.caving.app.data.Prefs
 import com.caving.app.library.ImportManager
 import com.caving.app.library.LibraryRepository
+import com.caving.app.sync.CloudSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +20,7 @@ class AppContainer(context: Context) {
     val prefs = Prefs(context)
     val library = LibraryRepository(File(context.filesDir, "library"))
     val importer = ImportManager(context, library)
+    val cloud = CloudSync(context, library, appScope)
     val radio = RadioStatus(context)
     val sms = SmsSender(context)
     val contacts = PhoneContacts(context)

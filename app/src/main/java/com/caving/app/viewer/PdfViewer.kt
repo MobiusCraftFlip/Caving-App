@@ -135,6 +135,8 @@ fun PdfViewer(
     /** Zoom to restore, applied to [initialPage] only. */
     initialZoom: ZoomPosition? = null,
     onZoomChanged: (page: Int, ZoomPosition) -> Unit = { _, _ -> },
+    /** What's drawn over page [page] (0 = first). */
+    overlaysOn: (page: Int) -> Overlays = { Overlays() },
 ) {
     val doc = remember(file) { runCatching { PdfDoc(file) }.getOrNull() }
     if (doc == null) {
@@ -155,6 +157,7 @@ fun PdfViewer(
             source, resetKey = page,
             initial = if (page == startPage) initialZoom else null,
             onZoomChanged = { z -> onZoomChanged(page, z) },
+            overlays = overlaysOn(page),
         )
 
         if (count > 1) {

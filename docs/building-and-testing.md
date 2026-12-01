@@ -79,7 +79,24 @@ cd management_app
 ./run.sh --release    # optimised build + run
 QMAKE=qmake6 cargo test
 ./install-desktop.sh  # release build + app-menu entry with the icon
+./appimage.sh         # portable build: dist/Caving_Manager-x86_64.AppImage
 ```
+
+**Portable AppImage** (`appimage.sh`): one file with Qt, the QML modules (including QtPdf) and the
+X11 and Wayland plugins bundled; copy it anywhere and run it. It downloads linuxdeploy and its Qt
+plugin into `~/.cache/caving-manager-build` the first time. Outside the project folder it has no
+default APK and can't build one, but everything else works; **Convert route PDF…** uses the
+`pdf_to_mobile.py` shipped inside (Python with PyMuPDF is still needed on the PC), and
+**Install adb…** covers PCs without adb. Workarounds in the script, each commented there:
+
+- desktop plugins in the system Qt (KDE's `kimg_*` etc.) are filtered out via a `qmake` wrapper
+- the app's own QML module is compiled in, so `QML_MODULES_PATHS` points the scanner at it
+- `NO_STRIP=1`, as linuxdeploy's `strip` is older than current distro libraries
+- Wayland's EGL buffer plugin (`wayland-graphics-integration-client`) is added by hand
+- a script `AppRun` starts the exe by its real path, or Qt misses `qt.conf` inside the mount
+
+It bundles this machine's libraries, so it needs a distro with an equally recent glibc, and with
+CachyOS's `x86-64-v3` Qt packages a CPU with AVX2 (Haswell / 2013 or newer).
 
 After editing `icons/caving-manager.svg`, re-render the PNGs and `.ico`:
 

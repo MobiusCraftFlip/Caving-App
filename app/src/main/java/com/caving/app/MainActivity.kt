@@ -85,6 +85,7 @@ private fun MainNav(c: AppContainer, showSummary: Boolean, startCaveMode: () -> 
                 rel = e.arguments?.getString("path").orEmpty(),
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate("note?path=${enc(it)}") },
+                onOpen = { nav.navigate("view?path=${enc(it)}") },
             )
         }
         composable("note?path={path}", arguments = pathArg) { e ->
