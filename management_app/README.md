@@ -35,3 +35,7 @@ See [docs/building-and-testing.md](../docs/building-and-testing.md#linux).
 cargo test                  # unit tests
 cargo test -- --ignored     # round trip against a connected phone (creates and removes __manager_test)
 ```
+
+## Licence
+
+GNU General Public License v3.0 or later; see [LICENSE](../LICENSE).

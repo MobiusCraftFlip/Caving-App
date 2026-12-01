@@ -36,3 +36,8 @@ Trip summary  ◀── Exit (needs unlock) ──     Exit
 
 The desktop **Caving Manager** (`management_app/`) installs the app and uploads or downloads
 library files over USB. It's useful for loading big survey collections before a trip.
+
+## Licence
+
+The app, the manager and the tools are free software under the
+[GNU General Public License v3.0](../LICENSE) or (at your option) any later version.
