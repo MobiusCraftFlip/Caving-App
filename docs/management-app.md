@@ -6,7 +6,7 @@
 - installs the caving app from an APK, or builds the debug APK with Gradle and installs it
 - launches or force-stops the app
 - browses the app's library and uploads, downloads, renames, moves, creates and deletes files and
-  folders (drag and drop from Explorer works too)
+  folders (drag and drop from the file manager works too)
 - marks files as survey, route description or rigging topo
 - **views** files from the phone (double-click, or **View**), each in a tab
 - **finds the text** in images and PDFs (OCR) so they can be searched
@@ -24,7 +24,8 @@ the manager works on it directly, with no copy on the PC.
   `http://192.168.1.10:9000`), region (most servers accept anything; `us-east-1` if empty, Garage
   wants `garage`), bucket, an optional folder in the bucket, and the access and secret keys.
   **Save & connect** checks them by listing the library. They're saved in
-  `~/.config/caving-manager/cloud.json` (`%APPDATA%\CavingManager\cloud.json` on Windows), readable
+  `~/.config/caving-manager/cloud.json` (`$XDG_CONFIG_HOME` if set; `%APPDATA%\CavingManager\cloud.json`
+  on Windows), readable
   only by you. The secret key never goes to the UI: an empty field keeps the saved one.
 - **Send to phone** copies the settings, keys included, into the app's private
   `files/cloud.json` over USB (`Adb::write_app_file`), so the phone can sync without typing them.
@@ -286,8 +287,8 @@ The rigging topos are found with one command over the whole library:
 
 ## Converting route descriptions
 
-**Convert route PDF…** asks for a PDF on the PC, then runs `python tools/pdf_to_mobile.py`
-(falling back to `py`). It uploads the resulting `.md` to the current phone folder and marks it
+**Convert route PDF…** asks for a PDF on the PC, then runs `tools/pdf_to_mobile.py` with
+`python` (falling back to `py`) on Windows, or `python3` (falling back to `python`) elsewhere. It uploads the resulting `.md` to the current phone folder and marks it
 `route`. A missing PyMuPDF gives a clear "pip install pymupdf" error. How the conversion works is
 described in [library-and-viewers.md](library-and-viewers.md#converting-pdf-route-descriptions).
 
@@ -307,10 +308,10 @@ described in [library-and-viewers.md](library-and-viewers.md#converting-pdf-rout
 | `src/app_icon.rs` / `src/app_icon.h` | Sets the window icon and the desktop file name (`caving-manager`, which Wayland uses to find the icon) |
 | `icons/` | `caving-manager.svg` is the source; the PNGs (16–256 px, in `icons.qrc`) and `.ico` are rendered from it |
 | `build.rs` | cxx-qt build: QML module `com.caving.manager`, the icon resources, and on Windows the exe icon (`embed-resource`) |
-| `run.ps1` / `deploy.ps1` | Windows: build and run / standalone release in `dist\` with the Qt DLLs |
-| `run.sh` | Linux: build and run against the system Qt |
-| `install-desktop.sh` | Linux: release build, then an app-menu entry and icons in `~/.local/share` |
-| `appimage.sh` | Linux: portable AppImage in `dist/` |
+| `run.ps1` / `run.sh` | Build and run (Windows / Linux) |
+| `deploy.ps1` / `appimage.sh` | Standalone release in `dist` with Qt bundled: a folder with the Qt DLLs (Windows) / an AppImage (Linux) |
+| `install-desktop.ps1` / `install-desktop.sh` | Add the manager to the Start menu (Windows) / the app menu, with icons in `~/.local/share` (Linux) |
+| `qt-env.ps1` | Windows: finds Qt and Cargo for the other `.ps1` scripts |
 
 ## How it reaches the app's private files
 
@@ -364,9 +365,12 @@ QML button ──▶ Manager::invokable (Qt thread)
   working directory and the exe), then `$ANDROID_HOME` / `$ANDROID_SDK_ROOT`, then `PATH`, then
   the copy the manager downloaded (below).
 - **APK**: defaults to `app/build/outputs/apk/debug/app-debug.apk` if it exists.
-- **Gradle's Java**: `$JAVA_HOME`, or Android Studio's bundled `jbr`, else `java` on `PATH`.
+- **Gradle's Java**: `$JAVA_HOME`, or Android Studio's bundled `jbr` in its default install
+  folder (`C:\Program Files\Android\Android Studio` on Windows; `/opt/android-studio`,
+  `~/android-studio` or the snap on Linux), else `java` on `PATH`.
 - **Gradle's SDK**: `local.properties`, else `$ANDROID_HOME`; if that's unset the manager sets it to
-  Android Studio's default SDK folder (`~/Android/Sdk`, `%LOCALAPPDATA%\Android\Sdk`).
+  Android Studio's default SDK folder (`%LOCALAPPDATA%\Android\Sdk` on Windows, `~/Android/Sdk`
+  on Linux, `~/Library/Android/sdk` on macOS).
 
 ## Downloading adb
 
@@ -378,8 +382,9 @@ Android SDK License Agreement, `src/adb_install.rs`:
 2. downloads it and checks its size and SHA-1 against the index (nothing is unpacked otherwise)
 3. unpacks it into a staging folder (refusing entries that escape it), then swaps it in as
    `platform-tools` in the per-user folder:
-   - Linux: `$XDG_DATA_HOME/caving-manager` (usually `~/.local/share/caving-manager`)
    - Windows: `%LOCALAPPDATA%\CavingManager`
+   - Linux: `$XDG_DATA_HOME/caving-manager` (usually `~/.local/share/caving-manager`)
+   - macOS: `~/Library/Application Support/CavingManager`
 4. finds devices again
 
 An adb that's already installed always wins, so the download is only used on PCs without one.

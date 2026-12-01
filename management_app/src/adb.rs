@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(parent_rel("a/b/c"), "a/b");
         assert_eq!(parent_rel("a"), "");
         assert_eq!(library_path(""), "files/library");
-        assert_eq!(unescape_properties("D\\:/Users/x"), "D:/Users/x");
+        assert_eq!(unescape_properties("C\\:/Users/x"), "C:/Users/x");
     }
 
     /// Round trip against a real phone. Run with: cargo test -- --ignored

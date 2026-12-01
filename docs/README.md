@@ -1,6 +1,8 @@
 # Caving app: documentation
 
-An Android app for use underground, plus a Windows desktop tool that manages it over USB.
+An Android app for use underground, plus a desktop tool for Windows and Linux that manages it
+over USB. To build them, see [building-and-testing.md](building-and-testing.md); the project's
+front page is the [README](../README.md) in the repository root.
 
 Two principles drive every design decision:
 

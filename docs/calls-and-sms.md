@@ -87,3 +87,11 @@ Runs in `CaveModeActivity.lifecycleScope` for the whole of cave mode:
    On regaining signal it also retries FAILED messages with fewer than 3 attempts.
 3. Long texts are split with `divideMessage` and sent as multipart.
 
+### Known limits
+
+- A message is marked SENDING before `send()`. If the app is killed between the two, it stays
+  "Sending…" until **Retry** is tapped.
+- For multipart texts, the first part's "delivered" report marks the whole message delivered.
+- **Retry** on a SENDING message can send it twice if the original was actually in flight.
+- The emergency dialog opens `ACTION_DIAL tel:112`. On some phones the dialler needs an unlock,
+  so the text points to the lock screen's **Emergency call** button, which always works.

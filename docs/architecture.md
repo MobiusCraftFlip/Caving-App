@@ -18,7 +18,9 @@ caving_app/
 │       ├── trip/               Post-trip summary
 │       └── ui/                 Theme and shared composables (zoom, badges, permissions)
 ├── management_app/             Desktop manager (Rust + Qt 6 / QML via cxx-qt)
-├── tools/split_cncc_topos.py   One-off script that split the CNCC rigging topo PDF per cave
+├── tools/
+│   ├── pdf_to_mobile.py        Converts PDF route descriptions into Markdown for the phone
+│   └── split_cncc_topos.py     One-off script that split the CNCC rigging topo PDF per cave
 ├── surveys/                    Downloaded survey PDFs (git-ignored)
 └── docs/                       This documentation
 ```

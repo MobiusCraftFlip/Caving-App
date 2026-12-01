@@ -296,14 +296,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Real download from Google into a temp XDG_DATA_HOME. Run with `cargo test -- --ignored`.
+    /// Real download from Google into a temp data folder. Run with `cargo test -- --ignored`.
     #[test]
     #[ignore]
-    #[cfg(target_os = "linux")]
     fn real_download() {
         let rel = latest_release().unwrap();
         let tmp = std::env::temp_dir().join(format!("cm_dl_{}", std::process::id()));
-        std::env::set_var("XDG_DATA_HOME", &tmp);
+        // The variable data_dir() reads on this OS.
+        let var = if cfg!(windows) {
+            "LOCALAPPDATA"
+        } else if cfg!(target_os = "macos") {
+            "HOME"
+        } else {
+            "XDG_DATA_HOME"
+        };
+        std::env::set_var(var, &tmp);
         let adb = install(&rel, &|m| eprintln!("{m}")).unwrap();
         let out = std::process::Command::new(&adb).arg("version").output().unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("Android Debug Bridge"));

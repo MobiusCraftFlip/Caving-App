@@ -1,12 +1,12 @@
 # Caving Manager
 
-Desktop companion for the Caving Android app (Rust + Qt 6/QML via [cxx-qt](https://github.com/KDAB/cxx-qt)).
-Everything goes through `adb` over USB:
+Desktop companion for the Caving Android app (Rust + Qt 6/QML via [cxx-qt](https://github.com/KDAB/cxx-qt)),
+for Windows and Linux. Everything goes through `adb` over USB:
 
 - **Install** the app from an APK, or **build** the debug APK with Gradle and install it.
 - **Launch / force stop** the app.
 - **Manage the offline library** on the phone: browse folders, upload files or whole folders
-  (buttons or drag and drop from Explorer), download, rename, create folders and delete.
+  (buttons, or drag and drop from the file manager), download, rename, create folders and delete.
 
 File management uses `adb shell run-as com.caving.app`, which only works with a **debug build**
 of the caving app (the one `gradlew assembleDebug` produces).
@@ -16,24 +16,36 @@ If there's none, **Install adb…** downloads Google's platform-tools (checked a
 
 ## Build & run
 
-Needs Rust (MSVC toolchain), Qt 6.8 for MSVC 2022 with the `qtpdf` module, and Visual Studio's C++ tools. Converting route PDFs also needs Python with `pip install pymupdf`.
+Needs Rust, a C++ compiler, and Qt 6 (6.8 or newer) with the QML and `qtpdf` modules. On Windows
+that means Rust's MSVC toolchain, Visual Studio's C++ tools and Qt for MSVC. Converting route
+PDFs also needs Python 3 with `pip install pymupdf`.
+
+Windows (PowerShell). The scripts find Qt from `QT_DIR`, `QMAKE`, `PATH` or `C:\Qt` (see
+`qt-env.ps1`):
 
 ```powershell
-.\run.ps1            # debug build + run
-.\run.ps1 -Release   # optimised
-.\deploy.ps1         # standalone folder in .\dist (bundles the Qt DLLs)
+.\run.ps1               # debug build + run
+.\run.ps1 -Release      # optimised
+.\deploy.ps1            # standalone folder in .\dist (bundles the Qt DLLs)
+.\install-desktop.ps1   # deploy.ps1, then a Start menu shortcut
 ```
 
-Qt is expected at `D:\Qt\6.8.3\msvc2022_64`; set `QT_DIR` to override.
+Linux, with Qt 6 (including QtPdf), adb and PyMuPDF from your distro:
 
-On Linux, install Qt 6 (with QtPdf), `android-tools` and PyMuPDF from your distro, then `./run.sh [--release]`.
-See [docs/building-and-testing.md](../docs/building-and-testing.md#linux).
+```sh
+./run.sh                # debug build + run
+./run.sh --release      # optimised
+./appimage.sh           # portable AppImage in dist/ (bundles Qt)
+./install-desktop.sh    # release build + app-menu entry
+```
+
+See [docs/building-and-testing.md](../docs/building-and-testing.md#desktop-manager) for details.
 
 ## Tests
 
-```powershell
-cargo test                  # unit tests
-cargo test -- --ignored     # round trip against a connected phone (creates and removes __manager_test)
+```sh
+cargo test                  # unit tests (on Windows, first run: . .\qt-env.ps1)
+cargo test -- --ignored     # tests that need a phone, a server or files of your own
 ```
 
 ## Licence
