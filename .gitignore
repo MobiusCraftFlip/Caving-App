@@ -1,14 +1,39 @@
-*.iml
+# Gradle and Android build outputs
 .gradle/
-/local.properties
-/.idea/
-.DS_Store
+.kotlin/
 /build/
 /app/build/
 /captures/
 .externalNativeBuild/
 .cxx/
 *.apk
-/surveys/
+*.aab
+
+# Machine-specific settings (SDK path) and signing keys
+local.properties
 /debug.keystore
+*.keystore
+*.jks
+
+# IDEs and editors
+*.iml
+/.idea/
+.vscode/
+.fleet/
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Private survey files
+/surveys/
+
 /aqtinstall.log

@@ -1,0 +1,107 @@
+# Changelog
+
+All notable changes to the Caving app and the Caving Manager are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Both the Android app and the manager are at 0.1.0 and
+haven't had a release yet.
+
+## [Unreleased]
+
+The first version of the app and the manager.
+
+### Android app
+
+#### Library and documents
+- The library is a folder of PDFs, images, Markdown files and notes on the phone, with a folder
+  browser, import, rename, move and delete.
+- PDFs and images can be marked as a **survey**, **route description** or **rigging topo**, each
+  shown with its own icon. Marks are kept in a `.doctypes` file in each folder, so they stay with
+  the files when they're renamed or moved.
+- Favourites, pinned at the top of the trip folder and kept in view when a folder is opened.
+- One note file per cave trip.
+
+#### Viewers
+- Deep zoom for large images and PDFs: the visible area is rendered at screen resolution, and
+  the zoom limit depends on how much detail the source really has. EXIF-rotated scans are sharp too.
+- The zoom position is remembered for each document.
+- PDFs and images are always shown in their real colours.
+- Markdown viewer with a Contents menu, embedded pictures and a remembered position.
+- **Rigging topos on a survey**: markers that open the topo when tapped. Missing topos are shown
+  in grey.
+- **Routes on a survey**: drawing and editing lines over a survey, with undo and eight colours.
+- **Measuring**: a ruler, and Set scale from the survey's scale bar, with distances shown in metres
+  or kilometres.
+- Topo markers, routes and the scale are kept in a sidecar `.toml` file beside the survey,
+  shared with the manager. The sidecar follows its document when it's moved, renamed or deleted.
+
+#### Cave mode
+- Built for aeroplane mode: everything the app needs is on the phone, and nothing runs in the
+  background.
+- The whole library can be browsed in cave mode.
+- Calls and SMS use the phone's contacts. SMS is sent even when the signal state is unknown.
+- A trip summary, and a lock-screen notification to get back into the app.
+- The screen turns off when idle (via device admin): 15 s if it was woken and left untouched, or a
+  chosen time after the last touch. If it's only being tapped (pocket touches) it turns off 1 min
+  after the last real use; typing counts as use.
+
+#### Cloud sync
+- Syncs the whole library, including the `.doctypes` files, with an S3 bucket, only when
+  **Sync** is tapped above ground.
+- Conflicts are handled, and a sync is refused if the bucket is suddenly empty after earlier syncs.
+- Settings and progress are shown in the library.
+
+### Caving Manager (desktop, Windows and Linux)
+
+#### Phone and app
+- Installs the app from an APK, or builds the debug APK with Gradle and installs it.
+- Launches and force-stops the app.
+- Checks the app's version, and works when the app isn't installed.
+- **Install adb… / Update adb…** downloads Google's newest stable platform-tools, checked against
+  the size and SHA-1 in Google's SDK index. An adb that's already installed is used first.
+- Gives a hint when the phone has no udev rules on Linux.
+
+#### Library
+- Browses the app's library over USB. Files and folders can be uploaded (including by drag and
+  drop from the file manager), downloaded, renamed, created and deleted.
+- **Move to…** and drag and drop onto folders and **↑ Up**. Moves take the document's mark and its
+  sidecar along and rewrite topo paths. A move is refused if it would overwrite something or
+  move a folder into itself.
+- Marks files as survey, route description or rigging topo, with a type column.
+- **Cloud library**: works on the shared S3 bucket the same way as the phone. Moves between the
+  phone and the cloud are refused.
+
+#### Viewer
+- Views PDFs, images and Markdown (with a table of contents), each in its own tab.
+- Rigging topo markers on surveys: add, drag, edit and remove them, and open the topo in the next
+  tab.
+- Draws and edits routes, sets the scale and measures. Route lengths are shown once the scale is
+  set.
+- **Layers ▾** chooses which topos, routes and scale bar are drawn.
+- Searches the text in images and PDFs (**Ctrl+F**), found with OCR (Tesseract and poppler). The
+  text is found once and kept in the sidecar file.
+- **Convert route PDF…** converts a PDF route description, uploads the result and marks it.
+
+#### Platforms
+- Runs on Windows, with `run.ps1`, a standalone build (`deploy.ps1`) and a Start menu entry
+  (`install-desktop.ps1`). The scripts find Qt by themselves (`qt-env.ps1`), or from `QT_DIR`.
+- Runs on Linux against the system Qt 6, with `run.sh`, an app-menu entry (`install-desktop.sh`)
+  and an AppImage build script (`appimage.sh`).
+- Finds Android Studio's JDK and SDK in their default folders on each OS, and runs the PDF
+  converter with `python3` where there's no `python`.
+- Has a new icon (a cave entrance with a caver's lamp), also used for the Android app.
+
+### Tools
+- `tools/pdf_to_mobile.py` converts a PDF route description into Markdown for the phone, with
+  reflowed text, detected headings and embedded pictures.
+- `tools/split_cncc_topos.py` splits CNCC rigging topo PDFs.
+
+### Project
+- A README, and documentation in `docs/`.
+- Builds on Linux with `ANDROID_HOME`. A gitignored `debug.keystore` (or one named in
+  `~/.gradle/gradle.properties`) signs debug builds the same way on every machine.
+- Licensed under the GNU General Public License v3.0 or later. `LICENSES/` holds the licence
+  text and the licences of the third-party software used.
+- A Jenkins pipeline (`Jenkinsfile`) runs the Android and manager unit tests on Linux and
+  Windows.
+
+[Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

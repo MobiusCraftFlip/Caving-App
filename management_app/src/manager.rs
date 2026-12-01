@@ -466,7 +466,7 @@ fn parse_names(json: &QString) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(&json.to_string()).unwrap_or_default()
 }
 
-/// Converts a QML file URL ("file:///D:/x%20y") to a local path.
+/// Converts a QML file URL ("file:///C:/x%20y") to a local path.
 pub fn url_to_path(url: &str) -> PathBuf {
     let s = url.strip_prefix("file:///").or_else(|| url.strip_prefix("file://")).unwrap_or(url);
     let s = if cfg!(windows) { s.to_string() } else if url.starts_with("file://") { format!("/{s}") } else { s.to_string() };
@@ -584,16 +584,26 @@ fn toml_problem(text: &str) -> Option<String> {
     None
 }
 
-/// Android Studio's bundled JDK, used for Gradle if JAVA_HOME isn't set (otherwise Gradle
-/// uses `java` from PATH).
+/// The JDK for Gradle: $JAVA_HOME, else Android Studio's bundled `jbr` in its default install
+/// folder for this OS. `None` means Gradle uses `java` from PATH.
 fn find_java_home() -> Option<PathBuf> {
-    if let Ok(j) = std::env::var("JAVA_HOME") {
+    if let Some(j) = std::env::var_os("JAVA_HOME").filter(|j| !j.is_empty()) {
         return Some(PathBuf::from(j));
     }
-    ["D:/Program Files/Android/Android Studio/jbr", "C:/Program Files/Android/Android Studio/jbr"]
-        .iter()
-        .map(PathBuf::from)
-        .find(|p| p.join("bin").exists())
+    let env = |v: &str| std::env::var_os(v).filter(|d| !d.is_empty()).map(PathBuf::from);
+    let mut candidates = Vec::new();
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramW6432"] {
+            candidates.extend(env(var).map(|d| d.join("Android").join("Android Studio").join("jbr")));
+        }
+        candidates.extend(env("LOCALAPPDATA").map(|d| d.join("Programs").join("Android Studio").join("jbr")));
+    } else if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/Applications/Android Studio.app/Contents/jbr/Contents/Home"));
+    } else {
+        candidates.extend(["/opt/android-studio/jbr", "/usr/local/android-studio/jbr", "/snap/android-studio/current/jbr"].map(PathBuf::from));
+        candidates.extend(env("HOME").map(|h| h.join("android-studio").join("jbr")));
+    }
+    candidates.into_iter().find(|p| p.join("bin").is_dir())
 }
 
 impl qobject::Manager {
@@ -684,8 +694,8 @@ impl qobject::Manager {
             if let Some(j) = find_java_home() {
                 cmd.env("JAVA_HOME", j);
             }
-            // local.properties may name another machine's SDK (it's shared with Windows); Gradle
-            // falls back to ANDROID_HOME when that path doesn't exist.
+            // local.properties may name an SDK that isn't on this machine (e.g. a project folder
+            // shared with another OS); Gradle falls back to ANDROID_HOME when that path doesn't exist.
             if std::env::var_os("ANDROID_HOME").is_none() && std::env::var_os("ANDROID_SDK_ROOT").is_none() {
                 if let Some(sdk) = adb::default_sdk() {
                     cmd.env("ANDROID_HOME", sdk);
@@ -1057,7 +1067,15 @@ impl qobject::Manager {
                 }
                 c.output()
             };
-            let output = run("python").or_else(|_| run("py")).map_err(|e| format!("Couldn't run Python: {e}"))?;
+            // Many Linux distros only have `python3`; Windows has `python` or the `py` launcher.
+            let pythons: &[&str] = if cfg!(windows) { &["python", "py"] } else { &["python3", "python"] };
+            let mut output = run(pythons[0]);
+            for python in &pythons[1..] {
+                if output.is_err() {
+                    output = run(python);
+                }
+            }
+            let output = output.map_err(|e| format!("Couldn't run Python ({}): {e}", pythons.join(", ")))?;
             let stdout = String::from_utf8_lossy(&output.stdout).to_string();
             let stderr = String::from_utf8_lossy(&output.stderr).to_string();
             if !output.status.success() {
@@ -1151,7 +1169,7 @@ mod tests {
     #[test]
     fn urls() {
         if cfg!(windows) {
-            assert_eq!(url_to_path("file:///D:/Users/x%20y/a.pdf"), PathBuf::from("D:/Users/x y/a.pdf"));
+            assert_eq!(url_to_path("file:///C:/Users/x%20y/a.pdf"), PathBuf::from("C:/Users/x y/a.pdf"));
         }
         assert_eq!(percent_decode("a%2Fb%"), "a/b%");
     }

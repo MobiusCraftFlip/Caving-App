@@ -288,3 +288,5 @@ and marks it as a route description) or directly:
 ```
 python tools/pdf_to_mobile.py "route description.pdf" [output.md]
 ```
+
+(Use `python3` instead of `python` on Linux and macOS.)
