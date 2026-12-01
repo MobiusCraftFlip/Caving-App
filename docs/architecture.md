@@ -33,7 +33,7 @@ caving_app/
 | Build | AGP 9 (built-in Kotlin), Gradle 9.1, version catalog in `gradle/libs.versions.toml` |
 | SDK levels | `minSdk 27` (first with `setShowWhenLocked`), `targetSdk`/`compileSdk 36` |
 | Persistence | Files on disk (library) + Preferences DataStore (`Prefs`) |
-| Dependencies | Compose BOM, Navigation-Compose, DataStore, DocumentFile, ExifInterface, a Markdown renderer. No network, analytics or DI libraries. |
+| Dependencies | Compose BOM, Navigation-Compose, DataStore, DocumentFile, ExifInterface, a Markdown renderer. No network, analytics or DI libraries: cloud sync uses `HttpURLConnection` and its own S3 signing (`sync/`). |
 
 ### Two activities, two modes
 
@@ -57,6 +57,7 @@ it through the `context.container` extension:
 | `prefs` | `Prefs` | Cave state, last trip, favourites, viewer page and zoom positions, SMS queue |
 | `library` | `LibraryRepository` | The folder tree of documents and notes |
 | `importer` | `ImportManager` | Storage Access Framework import |
+| `cloud` | `sync.CloudSync` | Syncing the library with the cloud library, when asked (see [library-and-viewers.md](library-and-viewers.md#syncing-with-the-cloud-library)) |
 | `radio` | `RadioStatus` | Aeroplane-mode and cellular-service flows |
 | `sms` | `SmsSender` | Hands messages to `SmsManager`; emergency number check |
 | `contacts` | `PhoneContacts` | Address-book search |
@@ -109,8 +110,11 @@ user onto the lock screen.
 | `READ_PHONE_STATE` | Detecting cellular service and signal bars |
 | `READ_CONTACTS` | Searching the phone's contacts |
 | `POST_NOTIFICATIONS` (13+) | The cave-mode notification used to re-enter from the lock screen |
+| `INTERNET` | Syncing the library with the cloud library, only when **Sync** is tapped |
 
-There is deliberately **no `INTERNET`** permission. Runtime permissions are requested in one go
+`INTERNET` is used for nothing else: no background work, nothing in cave mode, and no
+analytics. `usesCleartextTraffic` is on so a server on your own network can use plain http (the
+settings warn about it). Runtime permissions are requested in one go
 from the pre-trip checklist.
 
 ## Desktop manager

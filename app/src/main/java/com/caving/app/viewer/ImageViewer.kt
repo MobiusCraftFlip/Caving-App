@@ -31,6 +31,7 @@ fun ImageViewer(
     file: File,
     initialZoom: ZoomPosition? = null,
     onZoomChanged: (ZoomPosition) -> Unit = {},
+    overlays: Overlays = Overlays(),
 ) {
     // Deep zoom for anything the region decoder can read (JPEG, PNG, WebP, HEIF); other formats
     // use a single sampled bitmap.
@@ -43,7 +44,7 @@ fun ImageViewer(
     DisposableEffect(source) { onDispose { source?.close() } }
     when {
         !checked -> Unit
-        source != null -> DeepZoomViewer(source, resetKey = file, initial = initialZoom, onZoomChanged = onZoomChanged)
+        source != null -> DeepZoomViewer(source, resetKey = file, initial = initialZoom, onZoomChanged = onZoomChanged, overlays = overlays)
         else -> SampledImageViewer(file)
     }
 }

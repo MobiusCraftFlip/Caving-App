@@ -150,6 +150,7 @@ fun CaveNav(container: AppContainer, rootRel: String, tripStartedAt: Long, onExi
                     rel = e.arguments?.getString("path").orEmpty(),
                     onBack = { nav.popBackStack() },
                     onEdit = { nav.navigate("note?path=${enc(it)}") },
+                    onOpen = { nav.navigate("view?path=${enc(it)}") },
                     allowFavourite = true,
                 )
             }

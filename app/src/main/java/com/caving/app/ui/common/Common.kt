@@ -60,6 +60,13 @@ fun ZoomableBox(
     /** Transform to start with (e.g. restoring where the user was zoomed to). */
     initialScale: Float = 1f,
     initialOffset: Offset = Offset.Zero,
+    /**
+     * Drawn over the content without being scaled (e.g. markers that keep their size), given the
+     * current transform: a content point p shows at centre + (p - centre) * scale + offset.
+     */
+    overlay: @Composable BoxScope.(scale: Float, offset: Offset) -> Unit = { _, _ -> },
+    /** A single tap (after the double-tap wait), with the current transform; null for none. */
+    onTap: ((at: Offset, scale: Float, offset: Offset) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var scale by remember(resetKey) { mutableFloatStateOf(initialScale) }
@@ -73,6 +80,7 @@ fun ZoomableBox(
     }
 
     val settled by rememberUpdatedState(onSettled)
+    val tapped by rememberUpdatedState(onTap)
     LaunchedEffect(scale, offset) {
         delay(250)
         settled(scale, offset)
@@ -83,7 +91,7 @@ fun ZoomableBox(
             .clipToBounds()
             .onSizeChanged { size = it }
             .pointerInput(resetKey) {
-                detectTapGestures(onDoubleTap = { tap ->
+                detectTapGestures(onTap = { at -> tapped?.invoke(at, scale, offset) }, onDoubleTap = { tap ->
                     if (scale > 1.05f) {
                         scale = 1f
                         offset = Offset.Zero
@@ -117,6 +125,7 @@ fun ZoomableBox(
             contentAlignment = Alignment.Center,
             content = content,
         )
+        overlay(scale, offset)
     }
 }
 

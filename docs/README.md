@@ -5,8 +5,9 @@ An Android app for use underground, plus a Windows desktop tool that manages it 
 Two principles drive every design decision:
 
 1. **No reliance on external communication in cave mode.** Everything the app needs is
-   stored on the phone, the app has no `INTERNET` permission, and the phone is expected to be in
-   aeroplane mode underground.
+   stored on the phone, and the phone is expected to be in aeroplane mode underground. The only
+   network use is syncing the library with the shared cloud library, and only when you tap
+   **Sync** in the library above ground: never in the background, and never in cave mode.
 2. **Minimal battery use.** No background services, wake locks, alarms, location or sensors.
    True-black UI, no animations in cave mode, and nothing runs while the screen is off.
 

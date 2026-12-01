@@ -39,6 +39,14 @@ import com.caving.app.library.Entry
 import com.caving.app.library.FileKind
 import com.caving.app.library.LibraryBrowser
 import com.caving.app.library.TextInputDialog
+import com.caving.app.sync.CloudSettingsDialog
+import com.caving.app.sync.CloudSyncIcon
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,6 +68,8 @@ fun LibraryScreen(
     var menu by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var cloudSettings by remember { mutableStateOf(false) }
+    val sync by container.cloud.status.collectAsState()
 
     fun message(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
@@ -86,6 +96,15 @@ fun LibraryScreen(
         }
     }
 
+    // Show how each sync went, once.
+    var shownSync by remember { mutableStateOf(sync.finished) }
+    LaunchedEffect(sync.finished) {
+        if (sync.finished != shownSync) {
+            shownSync = sync.finished
+            sync.message?.let { snackbar.showSnackbar(it, withDismissAction = sync.failed) }
+        }
+    }
+
     fun openExternally(e: Entry) {
         val file = repo.resolve(e.relPath)
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
@@ -109,6 +128,10 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        enabled = !sync.running,
+                        onClick = { if (container.cloud.config().isComplete) container.cloud.syncNow() else cloudSettings = true },
+                    ) { Icon(CloudSyncIcon, "Sync with the cloud library") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Menu") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -132,6 +155,8 @@ fun LibraryScreen(
                             })
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("Last trip summary") }, onClick = { menu = false; onLastTrip() })
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Cloud sync settings") }, onClick = { menu = false; cloudSettings = true })
                         }
                     }
                 },
@@ -160,7 +185,23 @@ fun LibraryScreen(
                 onPathChanged = { from, to -> container.prefs.pathChanged(from, to) },
             )
             if (busy) LinearProgressIndicator(Modifier.align(Alignment.TopCenter))
+            if (sync.running) {
+                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(
+                        sync.progress,
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
+    }
+
+    if (cloudSettings) {
+        CloudSettingsDialog(container.cloud, onDismiss = { cloudSettings = false }, onSaved = ::message)
     }
 
     if (newFolder) {

@@ -9,6 +9,36 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import com.caving.app.library.DocType
+import com.caving.app.ui.common.DocIcons
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -153,6 +183,8 @@ fun DeepZoomViewer(
     resetKey: Any?,
     initial: ZoomPosition? = null,
     onZoomChanged: (ZoomPosition) -> Unit = {},
+    /** Drawn on top at a fixed size, wherever the content is zoomed to. */
+    overlays: Overlays = Overlays(),
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val vw = constraints.maxWidth
@@ -224,6 +256,8 @@ fun DeepZoomViewer(
         }
 
         val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+        val reportSize by rememberUpdatedState(overlays.onContentSize)
+        LaunchedEffect(source) { reportSize?.invoke(source.width, source.height) }
 
         ZoomableBox(
             Modifier.fillMaxSize(),
@@ -236,6 +270,33 @@ fun DeepZoomViewer(
                 val cx = (vw / 2f - o.x / s - left) / (source.width * fit)
                 val cy = (vh / 2f - o.y / s - top) / (source.height * fit)
                 onZoomChanged(ZoomPosition(s, cx.coerceIn(0f, 1f), cy.coerceIn(0f, 1f)))
+            },
+            onTap = overlays.onTap?.let { tap ->
+                { at, scale, offset ->
+                    // Screen -> layer pixel -> content fraction (the inverse of toScreen below).
+                    val px = vw / 2f + (at.x - vw / 2f - offset.x) / scale
+                    val py = vh / 2f + (at.y - vh / 2f - offset.y) / scale
+                    val x = (px - left) / (source.width * fit)
+                    val y = (py - top) / (source.height * fit)
+                    if (x in 0f..1f && y in 0f..1f) tap(x, y)
+                }
+            },
+            overlay = { scale, offset ->
+                // Content fraction -> layer pixel -> screen (zoomed about the view centre).
+                val toScreen = { x: Float, y: Float ->
+                    val px = left + x * source.width * fit
+                    val py = top + y * source.height * fit
+                    Offset(vw / 2f + (px - vw / 2f) * scale + offset.x, vh / 2f + (py - vh / 2f) * scale + offset.y)
+                }
+                val fromScreen = { at: Offset ->
+                    val px = vw / 2f + (at.x - vw / 2f - offset.x) / scale
+                    val py = vh / 2f + (at.y - vh / 2f - offset.y) / scale
+                    Offset(((px - left) / (source.width * fit)).coerceIn(0f, 1f), ((py - top) / (source.height * fit)).coerceIn(0f, 1f))
+                }
+                if (overlays.lines.isNotEmpty()) RouteLines(overlays.lines, toScreen)
+                if (overlays.markers.isNotEmpty()) MarkerLayer(overlays.markers, toScreen)
+                if (overlays.labels.isNotEmpty()) LabelLayer(overlays.labels, toScreen)
+                if (overlays.handles.isNotEmpty()) HandleLayer(overlays, toScreen, fromScreen)
             },
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -253,6 +314,178 @@ fun DeepZoomViewer(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * What's drawn over a document: [markers] (rigging topos), [lines] (routes), and while a route is
+ * being edited, [handles] on its points that can be dragged ([onHandleMoved]: index, x, y, and
+ * whether the drag has ended) and [onTap] for taps on the document. Positions are fractions.
+ */
+class Overlays(
+    val markers: List<MapMarker> = emptyList(),
+    val lines: List<RouteLine> = emptyList(),
+    val handles: List<Offset> = emptyList(),
+    val handleColour: Color = Color.White,
+    val onHandleMoved: (index: Int, x: Float, y: Float, done: Boolean) -> Unit = { _, _, _, _ -> },
+    val onTap: ((x: Float, y: Float) -> Unit)? = null,
+    /** Text tags (e.g. distances), centred just above their points. */
+    val labels: List<OverlayLabel> = emptyList(),
+    /** Told the content's size (image pixels or PDF points), whose shape distances need. */
+    val onContentSize: ((width: Int, height: Int) -> Unit)? = null,
+)
+
+/** A route's (or measurement's) line: [points] as fractions of the page. */
+class RouteLine(val points: List<Offset>, val colour: Color, val selected: Boolean, val dashed: Boolean = false)
+
+class OverlayLabel(val at: Offset, val text: String, val colour: Color)
+
+/** Lines keep their width on screen; each has a pale edge so it shows on dark and light parts. */
+@Composable
+private fun RouteLines(lines: List<RouteLine>, toScreen: (Float, Float) -> Offset) {
+    Canvas(Modifier.fillMaxSize()) {
+        for (line in lines) {
+            if (line.points.size < 2) continue
+            val path = Path()
+            line.points.forEachIndexed { k, p ->
+                val at = toScreen(p.x, p.y)
+                if (k == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y)
+            }
+            val w = (if (line.dashed) 2.5.dp else if (line.selected) 5.dp else 3.5.dp).toPx()
+            val dash = if (line.dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null
+            drawPath(path, Color.White.copy(alpha = 0.7f), style = Stroke(w + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, line.colour, style = Stroke(w, cap = if (line.dashed) StrokeCap.Butt else StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dash))
+        }
+    }
+}
+
+/** Tags centred just above their points; they don't take taps. */
+@Composable
+private fun LabelLayer(labels: List<OverlayLabel>, toScreen: (Float, Float) -> Offset) {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    Layout(
+        content = {
+            labels.forEach { l ->
+                Text(
+                    l.text,
+                    Modifier
+                        .background(l.colour, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, c ->
+        val tags = measurables.map { it.measure(Constraints()) }
+        layout(c.maxWidth, c.maxHeight) {
+            tags.forEachIndexed { k, t ->
+                val at = toScreen(labels[k].at.x, labels[k].at.y)
+                t.place(at.x.roundToInt() - t.width / 2, at.y.roundToInt() - t.height - gap)
+            }
+        }
+    }
+}
+
+/** Squares on the edited route's points (the start filled in); drag one to move the point. */
+@Composable
+private fun HandleLayer(o: Overlays, toScreen: (Float, Float) -> Offset, fromScreen: (Offset) -> Offset) {
+    val moved by rememberUpdatedState(o.onHandleMoved)
+    val toScreenNow by rememberUpdatedState(toScreen)
+    val fromScreenNow by rememberUpdatedState(fromScreen)
+    val handles by rememberUpdatedState(o.handles)
+    Layout(
+        content = {
+            o.handles.forEachIndexed { i, _ ->
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .pointerInput(i) {
+                            var at = Offset.Zero
+                            detectDragGestures(
+                                onDragStart = { handles.getOrNull(i)?.let { h -> at = toScreenNow(h.x, h.y) } },
+                                onDrag = { change, drag ->
+                                    change.consume()
+                                    at += drag
+                                    val f = fromScreenNow(at)
+                                    moved(i, f.x, f.y, false)
+                                },
+                                onDragEnd = {
+                                    val f = fromScreenNow(at)
+                                    moved(i, f.x, f.y, true)
+                                },
+                                onDragCancel = {
+                                    val f = fromScreenNow(at)
+                                    moved(i, f.x, f.y, true)
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(16.dp)
+                            .background(if (i == 0) o.handleColour else Color.White, RoundedCornerShape(3.dp))
+                            .border(2.5.dp, if (i == 0) Color.White else o.handleColour, RoundedCornerShape(3.dp)),
+                    )
+                }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, c ->
+        val boxes = measurables.map { it.measure(Constraints()) }
+        layout(c.maxWidth, c.maxHeight) {
+            boxes.forEachIndexed { k, b ->
+                val h = o.handles[k]
+                val at = toScreen(h.x, h.y)
+                b.place(at.x.roundToInt() - b.width / 2, at.y.roundToInt() - b.height / 2)
+            }
+        }
+    }
+}
+
+/** A labelled point on a document, e.g. a rigging topo marked on a survey. [x], [y] are fractions of the page. */
+data class MapMarker(val x: Float, val y: Float, val label: String, val available: Boolean, val onClick: () -> Unit)
+
+/** Places each marker centred on its point. */
+@Composable
+private fun MarkerLayer(markers: List<MapMarker>, toScreen: (Float, Float) -> Offset) {
+    Layout(content = { markers.forEach { MarkerPin(it) } }, modifier = Modifier.fillMaxSize()) { measurables, c ->
+        val pins = measurables.map { it.measure(Constraints()) }
+        layout(c.maxWidth, c.maxHeight) {
+            pins.forEachIndexed { k, pin ->
+                val at = toScreen(markers[k].x, markers[k].y)
+                pin.place(at.x.roundToInt() - pin.width / 2, at.y.roundToInt() - pin.height / 2)
+            }
+        }
+    }
+}
+
+/** The rigging topo (crab) icon in a round badge; the tap area is bigger than the badge. */
+@Composable
+private fun MarkerPin(m: MapMarker) {
+    val colour = if (m.available) DocIcons.colorOf(DocType.TOPO) else Color(0xFF616161)
+    // Dark on the light orange, white on the grey of a missing topo: both easy to read.
+    val ink = if (m.available) Color(0xFF1B1B1B) else Color.White
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = "Open ${m.label}", onClick = m.onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .shadow(3.dp, CircleShape)
+                .background(colour, CircleShape)
+                .border(2.dp, Color.White, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(DocIcons.of(DocType.TOPO), m.label, Modifier.size(20.dp), tint = ink)
         }
     }
 }

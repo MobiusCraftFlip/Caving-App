@@ -28,7 +28,8 @@ of sync, and a killed app can't corrupt the structure.
 - **`version`** is a `StateFlow<Int>` incremented after every change so open lists refresh.
 
 Operations: `list`, `entryFor`, `createFolder`, `ensureFolder`, `rename`, `move` (refuses to move
-a folder into itself), `delete` (recursive), `newNote`, `tripNote`, `readText`, `writeText`
+a folder into itself; both take the document type and the sidecar file along, rewriting its topo
+paths for the new folder), `delete` (recursive), `newNote`, `tripNote`, `readText`, `writeText`
 (write to a temp file, then rename), `importStream` (copy to `.part`, then rename),
 `countFiles`, `filesModifiedSince`.
 
@@ -45,6 +46,14 @@ name in its subtitle.
   marks. It's plain text, so the app and the manager read and write the same file. Renames,
   moves and deletes in either keep it in step.
 
+In the desktop manager, rigging topos can also be **placed on a survey** as markers that open
+them, and the text in images and PDFs can be found (OCR) and searched. Both are stored in a
+`.toml` file beside the document (`Example Pot.jpg` → `Example Pot.toml`); see
+[management-app.md](management-app.md#sidecar-files). The app shows the topo markers on the
+survey and opens a topo when it's tapped (see [Rigging topos on a survey](#rigging-topos-on-a-survey));
+it shows routes and lets you draw and edit them ([Routes on a survey](#routes-on-a-survey)). It
+doesn't use the found text yet.
+
 ## Import (normal mode only)
 
 `ImportManager` uses the Storage Access Framework, so no storage permission is needed:
@@ -60,6 +69,48 @@ name in its subtitle.
 
 The desktop manager can also upload straight into the library; see
 [management-app.md](management-app.md).
+
+## Syncing with the cloud library
+
+The library can be shared through an S3 bucket (AWS, or a server of your own such as MinIO or
+Garage). The desktop manager works on the bucket directly (see
+[management-app.md](management-app.md#cloud-library)); each phone syncs with it.
+
+- **Setting up**: in the library, ⋮ > **Cloud sync settings**: the server, region, bucket, an
+  optional folder in the bucket, and the keys. Or in the manager, **Cloud settings… > Send to
+  phone** copies them over USB, so nothing has to be typed. They're kept in the app's private
+  `files/cloud.json`. **Test** lists the bucket to check them.
+- **Syncing**: the cloud icon in the library's top bar syncs the whole library. Only when it's
+  tapped: never in the background, and not in cave mode. A line under the top bar shows what
+  it's doing, and a message says how it went ("Synced: 3 downloaded, 1 uploaded").
+- **What syncs**: every file and folder in the library, and the `.doctypes` files (so marks
+  travel). Sidecar files go with them, so topo markers, routes and the scale do too. Other
+  hidden files (temporary ones) stay put.
+
+How it decides (`sync/SyncEngine.kt`), file by file. It compares this phone's copy, the
+cloud's, and how both were when they last matched (kept in `files/sync-state.tsv`):
+
+| Changed since the last sync | Result |
+|---|---|
+| Only here (or new here) | Uploaded |
+| Only in the cloud (or new there) | Downloaded |
+| Deleted on one side, unchanged on the other | Deleted on the other side too |
+| Deleted on one side, changed on the other | The changed version is kept, on both sides |
+| On both sides, to the same content | Nothing to do (compared by MD5 with the ETag) |
+| On both sides, differently | The cloud's version keeps the name; this phone's is kept as "*name* (conflict *phone* *date*)" and uploaded too |
+| A `.doctypes` file on both sides | Combined: the cloud's list with this phone's changes applied |
+
+- A change here is a different size or modification time; a change in the cloud is a different
+  ETag. Files that fail (a dropped connection) are tried again next time; the rest still sync.
+- **The first sync** with a library (or after changing the server, bucket or folder) treats
+  everything as new: nothing is deleted, and identical files aren't copied again.
+- **Safety**: if the cloud library is completely empty but this phone has synced with it
+  before, nothing is changed. That's far more likely a wrong setting than a wish to empty the
+  phone. **Start afresh** (in the settings) forgets the last sync, so the next one keeps
+  everything on both sides.
+- Folders sync too. An empty folder is kept in the bucket as a zero-byte `folder/` object.
+- Renames on one side arrive as a delete plus a new file, so favourites and viewer positions on
+  other phones don't follow them.
 
 ## Folder browser
 
@@ -87,7 +138,7 @@ favourites follow renamed and moved files.
 
 | Kind | Actions |
 |---|---|
-| PDF / image | none: always shown in their real colours |
+| PDF / image | **Pencil**: draw and edit routes. **Ruler**: measure and set the scale. **⋮** (only when it has routes or topos): show or hide routes, and rigging topos |
 | Markdown / text | **A- / A+** text size, **Edit** |
 | any (cave mode) | **Star**: toggle favourite |
 
@@ -132,6 +183,68 @@ after rotating the phone. A PDF's zoom is restored only on the page it was saved
 each time panning or zooming settles.
 
 **PDF pages**: previous/next buttons.
+
+### Rigging topos on a survey
+
+Topos placed on a survey in the desktop manager show as the rigging topo (crab) icon in an orange
+badge centred on the marked spot, with no name, to keep the survey clear (the name is the
+badge's description for screen readers). Tap one to open the topo (the tap area is 48 dp); Back
+returns to the survey where it was left.
+
+- **Source**: the survey's sidecar file (`Example Pot.jpg` → `Example Pot.toml`), read by `library/Sidecar.kt`
+  with a small TOML reader of its own (`MiniToml`, enough for these files). The file must name the
+  survey in `document` (or the older `survey`); markers off the page or without a file are left
+  out. `LibraryRepository.topoLinks` resolves each marker's path, relative to the survey's folder.
+  It's re-read whenever the library changes.
+- **Drawing**: `DeepZoomViewer` takes a list of `MapMarker`s and draws them through
+  `ZoomableBox`'s `overlay`, which isn't scaled. Each is placed from the current zoom and pan
+  (`centre + (point - centre) × scale + offset`), so markers keep their size and stay on their spot
+  while zooming. A tap on a marker opens it, and doesn't count towards a double-tap zoom.
+- **PDFs**: a marker shows on its `page` (page 1 if none is given).
+- **Missing topo** (deleted, or renamed on the phone): the badge is grey and tapping it says so.
+- Images the region decoder can't read (GIF, BMP) show without markers or routes.
+
+### Routes on a survey
+
+Routes drawn in the desktop manager or in the app show as coloured lines over a survey (or a
+PDF page), and keep their width on screen at any zoom. The pencil in the top bar edits them:
+
+- A panel at the top lists the routes as chips (tap one to select it) and has **New route**.
+  Tapping the survey adds a point to the end of the selected route. With none selected (or the
+  selected one on another PDF page), a tap starts a new route there.
+- The selected route's points show as squares (the start filled in). **Drag** one to move it.
+  The tap area is 44 dp, and a drag on a square doesn't pan the survey.
+- **Undo** removes the last point. The colour dot picks one of eight colours (the same as the
+  manager's). The pencil renames the route, and the bin deletes it (it asks first).
+- **Done** or Back ends editing. Pinch and pan work as usual while editing. A tap is counted
+  once the double-tap wait has passed, and a double tap still zooms. Topo markers are hidden
+  while editing, so taps near them add points.
+- **Saving**: each change is written to the survey's sidecar file 0.6 s after the last one
+  (`LibraryRepository.saveRoutes`, on the app's scope so it finishes even if the viewer
+  closes). The routes are replaced, and the topo markers and found text are kept. The file is
+  written in the manager's form (`Sidecars.write`, read back by the manager's parser), and
+  removed when nothing is left in it. Routes with fewer than two points aren't saved. A sidecar
+  that belongs to another document or can't be read isn't changed, and the pencil says why.
+- With a scale set, each route's chip shows its length ("Through trip · 565 m").
+- `viewer/RouteEditing.kt` holds the edit state (`RouteEditor`) and the panel. `DeepZoomViewer`
+  draws the lines and handles from an `Overlays` value, and `ZoomableBox` reports single taps
+  (`onTap`).
+
+### Measuring and the scale
+
+The ruler in the top bar opens a panel with two modes:
+
+- **Ruler**: tap two points and the distance shows on the line and in the panel. Drag the ends to
+  adjust, and a third tap starts again. The panel also lists the routes' lengths, and routes stay
+  drawn underneath.
+- **Set scale**: tap the two ends of the survey's scale bar (drag them to adjust), enter its length
+  in metres, then **Save scale**. It's written to the sidecar file's `[scale]` (with
+  `LibraryRepository.saveScale`, keeping everything else), so the manager uses it too. The saved
+  scale bar is drawn in green while measuring.
+- **Distances** (`viewer/Measure.kt`, `Distances`) turn the fractions into the page's shape: image
+  pixels, or PDF points, reported by `DeepZoomViewer` through `Overlays.onContentSize`. Lengths
+  come out the same as the manager's. On a PDF the scale counts only on the page it was set on.
+- Done or Back closes the panel. Markers are hidden while measuring, so taps near them place points.
 
 **Text** (`.txt`): monospace, scrollable. A-/A+ scales the font.
 

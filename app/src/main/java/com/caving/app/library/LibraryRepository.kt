@@ -47,6 +47,16 @@ enum class DocType(val key: String, val label: String) {
     }
 }
 
+/** A rigging topo marked on a survey, and the library path it opens ([rel] null if it's missing). */
+data class TopoLink(val mark: TopoMark, val rel: String?)
+
+/** What's drawn on a survey (see [LibraryRepository.surveyLayers]). */
+data class SurveyLayers(val topos: List<TopoLink>, val routes: List<Route>, val scale: Scale?, val problem: String?) {
+    companion object {
+        val NONE = SurveyLayers(emptyList(), emptyList(), null, null)
+    }
+}
+
 data class Entry(
     val name: String,
     val relPath: String,
@@ -98,6 +108,9 @@ class LibraryRepository(val root: File) {
         _version.value++
     }
 
+    /** For changes made outside the repository (syncing): tells screens to list again. */
+    fun notifyChanged() = changed()
+
     suspend fun list(rel: String): List<Entry> = withContext(Dispatchers.IO) {
         val dir = resolve(rel)
         val types = readTypes(dir)
@@ -140,8 +153,10 @@ class LibraryRepository(val root: File) {
         if (clean == src.name) return@withContext rel
         val dest = uniqueChild(src.parentFile!!, clean)
         val wasFile = src.isFile
+        val side = ownSidecar(src, dest)
         if (!src.renameTo(dest)) throw IOException("Rename failed")
         if (wasFile) updateTypes(dest.parentFile!!) { m -> m[src.name]?.let { m - src.name + (dest.name to it) } ?: m }
+        side?.let { carrySidecar(it, src, dest) }
         changed()
         relOf(dest)
     }
@@ -157,11 +172,13 @@ class LibraryRepository(val root: File) {
         if (src.parentFile == destDir) return@withContext rel
         val dest = uniqueChild(destDir, src.name)
         val type = if (src.isFile) readTypes(src.parentFile!!)[src.name] else null
+        val side = ownSidecar(src, dest)
         if (!src.renameTo(dest)) throw IOException("Move failed")
         if (type != null) {
             updateTypes(src.parentFile!!) { it - src.name }
             updateTypes(destDir) { it + (dest.name to type) }
         }
+        side?.let { carrySidecar(it, src, dest) }
         changed()
         relOf(dest)
     }
@@ -171,8 +188,10 @@ class LibraryRepository(val root: File) {
             require(rel.isNotEmpty()) { "Cannot delete library root" }
             val f = resolve(rel)
             val wasFile = f.isFile
+            val side = ownSidecar(f, null)
             if (!f.deleteRecursively()) throw IOException("Delete failed")
             if (wasFile) updateTypes(f.parentFile!!) { it - f.name }
+            side?.first?.delete()
             changed()
         }
     }
@@ -245,6 +264,123 @@ class LibraryRepository(val root: File) {
             tmp.delete()
         }
     }
+
+    /**
+     * What's drawn on document [rel] from its sidecar file (see [Sidecars]): the rigging topos marked
+     * on it, each with the library path of the topo (null if that isn't on the phone), and its
+     * routes. [SurveyLayers.problem] says why the file can't be changed here, if it can't.
+     */
+    suspend fun surveyLayers(rel: String): SurveyLayers = withContext(Dispatchers.IO) {
+        val (side, problem) = readSidecar(rel)
+        val dir = parentOf(rel)
+        val topos = side?.topos.orEmpty().map { m ->
+            TopoLink(m, Sidecars.resolve(dir, m.file)?.takeIf { runCatching { resolve(it).isFile }.getOrDefault(false) })
+        }
+        SurveyLayers(topos, side?.routes.orEmpty(), side?.scale, problem)
+    }
+
+    suspend fun topoLinks(rel: String): List<TopoLink> = surveyLayers(rel).topos
+
+    /** The sidecar file for document [rel]: (contents or null, why it can't be used or null). */
+    private fun readSidecar(rel: String): Pair<Sidecar?, String?> {
+        val name = nameOf(rel)
+        val sideName = Sidecars.nameFor(name)
+        if (sideName == name) return null to "A .toml file has no sidecar"
+        val f = sidecarFile(rel) ?: return null to "Can't find the sidecar file's folder"
+        if (!f.isFile) return null to null
+        val side = runCatching { Sidecars.parse(f.readText()) }.getOrNull()
+            ?: return null to "$sideName couldn't be read, so it was left as it is"
+        if (side.document != name) return null to "$sideName belongs to ${side.document}, so it was left as it is"
+        return side to null
+    }
+
+    private fun sidecarFile(rel: String): File? {
+        val dir = parentOf(rel)
+        val sideName = Sidecars.nameFor(nameOf(rel))
+        return runCatching { resolve(if (dir.isEmpty()) sideName else "$dir/$sideName") }.getOrNull()
+    }
+
+    private val sidecarLock = Any()
+
+    /**
+     * Document [src]'s own sidecar file and its contents, before [src] moves to [dest] (null: it's
+     * being deleted). Throws if the sidecar can't follow because [dest]'s sidecar name is taken.
+     */
+    private fun ownSidecar(src: File, dest: File?): Pair<File, Sidecar>? {
+        if (!src.isFile) return null
+        val sideName = Sidecars.nameFor(src.name)
+        if (sideName == src.name) return null
+        val f = File(src.parentFile, sideName)
+        if (!f.isFile) return null
+        val side = runCatching { Sidecars.parse(f.readText()) }.getOrNull()?.takeIf { it.document == src.name } ?: return null
+        if (dest != null) {
+            val target = File(dest.parentFile, Sidecars.nameFor(dest.name))
+            if (target != f && target.exists()) {
+                throw IOException("${src.name} wasn't moved: its topo marks and routes are in $sideName, and there's already a ${target.name} there")
+            }
+        }
+        return f to side
+    }
+
+    /** Moves [side] (from [ownSidecar]) along with its document, from [src] to [dest], keeping its topo links pointing at the same topos. */
+    private fun carrySidecar(side: Pair<File, Sidecar>, src: File, dest: File) {
+        val (f, s) = side
+        val from = relOf(src.parentFile!!)
+        val to = relOf(dest.parentFile!!)
+        val target = File(dest.parentFile, Sidecars.nameFor(dest.name))
+        val topos = s.topos.map { m -> Sidecars.resolve(from, m.file)?.let { m.copy(file = Sidecars.relativeTo(to, it)) } ?: m }
+        if (dest.name == src.name && topos == s.topos) {
+            // Nothing inside changes: move the file as it is (keeping anything the app doesn't know about).
+            if (target == f || f.renameTo(target)) return
+        }
+        val text = Sidecars.write(s.copy(document = dest.name, topos = topos))
+        val tmp = File.createTempFile(".${target.name}.", ".tmp", target.parentFile)
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) {
+            target.writeText(text)
+            tmp.delete()
+        }
+        if (target != f) f.delete()
+    }
+
+    /**
+     * Saves document [rel]'s routes in its sidecar file, keeping everything else already there.
+     * Routes with fewer than two points are left out. See [updateSidecar].
+     */
+    suspend fun saveRoutes(rel: String, routes: List<Route>): Boolean =
+        updateSidecar(rel) { it.copy(routes = routes.filter { r -> r.points.size >= 2 }) }
+
+    /** Saves (or with null, removes) document [rel]'s scale in its sidecar file. See [updateSidecar]. */
+    suspend fun saveScale(rel: String, scale: Scale?): Boolean = updateSidecar(rel) { it.copy(scale = scale) }
+
+    /**
+     * Changes document [rel]'s sidecar file (a new one if it has none), keeping what [change]
+     * doesn't touch; the file is removed when nothing is left in it. Returns whether the file
+     * changed. Throws [IOException] if the file can't be used (see [readSidecar]).
+     */
+    private suspend fun updateSidecar(rel: String, change: (Sidecar) -> Sidecar): Boolean =
+        withContext(Dispatchers.IO) {
+            synchronized(sidecarLock) {
+                val (existing, problem) = readSidecar(rel)
+                if (problem != null) throw IOException(problem)
+                val f = sidecarFile(rel) ?: throw IOException("Can't find the sidecar file's folder")
+                val side = change(existing ?: Sidecar(nameOf(rel)))
+                if (side == existing || (existing == null && side.isEmpty)) return@synchronized false
+                if (side.isEmpty) {
+                    f.delete()
+                } else {
+                    val text = Sidecars.write(side)
+                    val tmp = File.createTempFile(".${f.name}.", ".tmp", f.parentFile)
+                    tmp.writeText(text)
+                    if (!tmp.renameTo(f)) {
+                        f.writeText(text)
+                        tmp.delete()
+                    }
+                }
+                changed()
+                true
+            }
+        }
 
     suspend fun readText(rel: String): String = withContext(Dispatchers.IO) { resolve(rel).readText() }
 
