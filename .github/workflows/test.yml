@@ -1,0 +1,88 @@
+# Runs the Android app's and Caving Manager's unit tests on Linux and Windows.
+# The ignored tests need a phone or an S3 server and don't run here
+# (see docs/building-and-testing.md).
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The runners have the Android SDK installed and ANDROID_HOME set.
+      - name: Run unit tests
+        shell: bash
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports-${{ matrix.os }}
+          path: app/build/reports/tests/testDebugUnitTest/
+
+  manager:
+    name: Manager unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            qt-arch: linux_gcc_64
+          - os: windows-latest
+            qt-arch: win64_msvc2022_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: management_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenGL and XKB headers
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev
+
+      # Puts qmake on PATH, which is where cxx-qt looks for Qt.
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: ${{ matrix.qt-arch }}
+          modules: qtpdf
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: management_app
+
+      - name: Run unit tests
+        run: cargo test --locked

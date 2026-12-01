@@ -66,9 +66,9 @@ Optional, at run time: adb (the manager can download it), Python 3 with PyMuPDF 
 
 ## Continuous integration
 
-The [Jenkinsfile](Jenkinsfile) runs the Android unit tests and the manager's `cargo test` on a
-Linux agent and a Windows agent (labels `linux` and `windows`). The tools each agent needs are
-listed at the top of the file, and a platform can be skipped when starting a build.
+A GitHub Actions workflow ([.github/workflows/test.yml](.github/workflows/test.yml)) runs the
+Android unit tests and the manager's `cargo test` on Linux and Windows for every push to `main`
+and every pull request.
 
 ## Contributing
 
