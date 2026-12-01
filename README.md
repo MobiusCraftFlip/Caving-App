@@ -22,6 +22,25 @@ that installs the app and manages its library over USB.
 The full documentation is in [docs/](docs/README.md). The source is at
 <https://forge.scoutdev.org/orson/cave_app>.
 
+## Screenshots
+
+The cave, survey and topos shown are made up for these screenshots.
+
+| Library | Route description | Before going underground |
+|---|---|---|
+| <img src="docs/screenshots/app-library.png" width="260" alt="The app's library, showing a cave folder with a survey, a route description and a folder of topos"> | <img src="docs/screenshots/app-route-description.png" width="260" alt="A Markdown route description in the app"> | <img src="docs/screenshots/app-cave-mode-checklist.png" width="260" alt="The checklist shown before entering cave mode"> |
+
+A survey in the app, with rigging topo markers (tap one to open the topo) and two routes:
+
+<img src="docs/screenshots/app-survey.png" width="800" alt="A survey in the app with topo markers and routes drawn on it">
+
+Caving Manager, browsing the phone's library and editing the same survey, with route lengths
+from its scale bar:
+
+<img src="docs/screenshots/manager-library.png" width="800" alt="Caving Manager browsing the phone's library">
+
+<img src="docs/screenshots/manager-survey.png" width="800" alt="Caving Manager's survey viewer with topo markers and routes">
+
 ## Repository layout
 
 | Folder | What it holds |
