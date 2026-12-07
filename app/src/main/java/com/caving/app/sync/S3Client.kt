@@ -12,7 +12,8 @@ import java.util.Locale
 import java.util.TimeZone
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
-import javax.xml.parsers.DocumentBuilderFactory
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
 
 /** An object from a bucket listing. [etag] has no quotes (an MD5 for plain uploads on most servers). */
 data class S3Object(val key: String, val size: Long, val etag: String)
@@ -165,30 +166,33 @@ class S3Client(private val cfg: CloudConfig) {
             return "$status $msg$hint".trim()
         }
 
-        /** Adds a ListObjectsV2 page to [out]; returns the continuation token if there's more. */
+        /**
+         * Adds a ListObjectsV2 page to [out]; returns the continuation token if there's more.
+         * A pull parser with DOCTYPE processing off (XmlPullParser's default, checked here; some
+         * parsers reject setting it), so a listing can't declare entities or make it fetch anything.
+         */
         fun parseListing(input: InputStream, out: MutableList<S3Object>): String? {
-            val f = DocumentBuilderFactory.newInstance()
-            f.isNamespaceAware = false
-            runCatching { f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-            val doc = f.newDocumentBuilder().parse(input)
-            val root = doc.documentElement
-            fun child(e: org.w3c.dom.Element, name: String): String {
-                val n = e.getElementsByTagName(name)
-                return if (n.length > 0) n.item(0).textContent.orEmpty() else ""
-            }
-            val contents = root.getElementsByTagName("Contents")
-            for (i in 0 until contents.length) {
-                val e = contents.item(i) as org.w3c.dom.Element
-                out += S3Object(child(e, "Key"), child(e, "Size").toLongOrNull() ?: 0, child(e, "ETag").trim('"'))
-            }
+            val p = XmlPullParserFactory.newInstance().newPullParser()
+            check(!p.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)) { "XML parser processes DOCTYPEs" }
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            p.setInput(input, null)
             var truncated = false
             var token = ""
-            val kids = root.childNodes
-            for (i in 0 until kids.length) {
-                val n = kids.item(i)
-                when (n.nodeName) {
-                    "IsTruncated" -> truncated = n.textContent.trim() == "true"
-                    "NextContinuationToken" -> token = n.textContent.trim()
+            var entry: MutableMap<String, String>? = null // the <Contents> being read
+            while (true) {
+                when (p.next()) {
+                    XmlPullParser.END_DOCUMENT -> break
+                    XmlPullParser.END_TAG -> if (p.depth == 2 && p.name == "Contents") {
+                        val e = entry ?: continue
+                        out += S3Object(e["Key"].orEmpty(), e["Size"]?.toLongOrNull() ?: 0, e["ETag"].orEmpty().trim('"'))
+                        entry = null
+                    }
+                    XmlPullParser.START_TAG -> when {
+                        p.depth == 2 && p.name == "Contents" -> entry = mutableMapOf()
+                        p.depth == 2 && p.name == "IsTruncated" -> truncated = p.nextText().trim() == "true"
+                        p.depth == 2 && p.name == "NextContinuationToken" -> token = p.nextText().trim()
+                        p.depth == 3 && entry != null -> entry[p.name] = p.nextText()
+                    }
                 }
             }
             return if (truncated && token.isNotEmpty()) token else null

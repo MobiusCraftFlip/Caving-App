@@ -271,6 +271,14 @@ class SyncTest {
         val out = mutableListOf<S3Object>()
         assertEquals("abc==", S3Client.parseListing(xml.byteInputStream(), out))
         assertEquals(listOf(S3Object("lib/ExamplePot & co.jpg", 1234, "9b2cf535f27731c974343645a3985328")), out)
+        // No XXE: a DOCTYPE's entities are never expanded (an undeclared entity is an error).
+        val evil = """<?xml version="1.0"?>
+<!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/hostname">]>
+<ListBucketResult><Contents><Key>&x;</Key><Size>1</Size></Contents></ListBucketResult>"""
+        val got = mutableListOf<S3Object>()
+        val leaked = runCatching { S3Client.parseListing(evil.byteInputStream(), got) }.isSuccess &&
+            got.any { it.key.isNotEmpty() }
+        assertFalse("entity expanded: $got", leaked)
         assertEquals(
             "403 SignatureDoesNotMatch: nope (check the secret key, and the region)",
             S3Client.errorText(403, "<Error><Code>SignatureDoesNotMatch</Code><Message>nope</Message></Error>"),
