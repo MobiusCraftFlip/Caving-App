@@ -168,8 +168,10 @@ class CaveModeTest {
         repeat(8) {
             val obj = device.findObject(By.text(text))
             if (obj != null && obj.visibleBounds.bottom < safeBottom) return
-            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
+            // Slowly, so the list doesn't fling: a tap on a list that's still moving only stops it.
+            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 100)
             device.waitForIdle()
+            SystemClock.sleep(500)
         }
     }
 
@@ -182,7 +184,7 @@ class CaveModeTest {
         find("Before you go underground")
         scrollTo("Start cave mode") // at the bottom of the checklist
         click("Start cave mode")
-        assertTrue("cave mode opened", shows("Trip folder"))
+        if (!shows("Trip folder")) throw AssertionError("cave mode didn't open (${capture()})")
         assertTrue(runBlocking { prefs.caveState.first().active })
     }
 
