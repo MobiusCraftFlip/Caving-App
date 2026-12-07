@@ -17,13 +17,26 @@ import java.io.File
 object LibraryLocation {
     private const val TAG = "LibraryLocation"
 
-    fun libraryDir(context: Context): File {
-        val private = File(context.filesDir, "library")
-        // Null only if shared storage isn't available; then the library stays private.
-        val external = context.getExternalFilesDir(null)?.let { File(it, "library") } ?: return private
+    fun libraryDir(context: Context): File =
+        choose(File(context.filesDir, "library"), context.getExternalFilesDir(null)?.let { File(it, "library") })
+
+    /**
+     * The shared folder [external] if the app can write to it, else [private]. [external] is null
+     * when shared storage isn't available. It can also be unwritable: if something other than the
+     * app (e.g. `adb shell mkdir`) created `Android/data/com.caving.app` before the app first ran,
+     * Android doesn't give the folder to the app. Falling back keeps the app working instead of
+     * crashing on every start; clearing the app's storage fixes the folder.
+     */
+    fun choose(private: File, external: File?): File {
+        if (external == null || !writable(external)) {
+            if (external != null) Log.w(TAG, "Can't write to $external; keeping the library in private storage")
+            return private
+        }
         moveIfNeeded(private, external)
         return external
     }
+
+    private fun writable(dir: File): Boolean = (dir.isDirectory || dir.mkdirs()) && dir.canWrite()
 
     /**
      * Moves the library from [from] to [to] if [to] holds nothing yet. The two are on different

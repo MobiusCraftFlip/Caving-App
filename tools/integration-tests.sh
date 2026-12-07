@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Runs the integration tests on an Android emulator:
+#   1. the app's instrumented tests (app/src/androidTest): UI, storage and settings
+#   2. the manager ↔ app tests (management_app/src/emulator_tests.rs), which drive the manager's
+#      adb code and the app's own code against the same library
+#
+# Start an emulator first (Android Studio's Device Manager, or `emulator -avd <name>`).
+# The emulator is picked from ANDROID_SERIAL, or the only emulator-* in `adb devices`.
+#
+# These tests clear the app's library and uninstall the app (Gradle does that after the
+# instrumented tests), so they refuse to run on a phone unless CAVING_TEST_ALLOW_PHONE=1.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+adb_bin=adb
+if ! command -v adb >/dev/null; then
+    for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
+        if [ -n "$sdk" ] && [ -x "$sdk/platform-tools/adb" ]; then adb_bin="$sdk/platform-tools/adb"; break; fi
+    done
+fi
+
+serial="${ANDROID_SERIAL:-}"
+if [ -z "$serial" ]; then
+    emulators=$("$adb_bin" devices | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1 }')
+    count=$(printf '%s' "$emulators" | grep -c . || true)
+    if [ "$count" -eq 0 ]; then echo "No emulator is running. Start one, or set ANDROID_SERIAL." >&2; exit 1; fi
+    if [ "$count" -gt 1 ]; then echo "Several emulators are running; set ANDROID_SERIAL to one of: $emulators" >&2; exit 1; fi
+    serial="$emulators"
+fi
+case "$serial" in
+    emulator-*) ;;
+    *)
+        if [ "${CAVING_TEST_ALLOW_PHONE:-}" != 1 ]; then
+            echo "$serial isn't an emulator. These tests clear the app's library and uninstall the app;" >&2
+            echo "set CAVING_TEST_ALLOW_PHONE=1 to run them on a phone anyway." >&2
+            exit 1
+        fi
+        ;;
+esac
+export ANDROID_SERIAL="$serial"   # Gradle's connected tests honour it, so only this device is used
+adb() { command "$adb_bin" -s "$serial" "$@"; }
+
+echo "== Testing on $serial (Android $(adb shell getprop ro.build.version.release | tr -d '\r'))"
+adb wait-for-device
+until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+# Animations make UI tests slow and flaky.
+for a in window_animation_scale transition_animation_scale animator_duration_scale; do
+    adb shell settings put global "$a" 0
+done
+
+echo "== App: instrumented tests"
+./gradlew --no-daemon connectedDebugAndroidTest
+
+echo "== Manager and app together"
+./gradlew --no-daemon installDebug installDebugAndroidTest
+# The app creates its library folder the first time it runs.
+adb shell am start -W -n com.caving.app/.MainActivity >/dev/null
+sleep 2
+adb shell am force-stop com.caving.app
+cd management_app
+CAVING_TEST_SERIAL="$serial" cargo test --locked emulator_ -- --ignored --test-threads=1
+
+echo "== All integration tests passed"

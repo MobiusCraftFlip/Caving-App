@@ -46,4 +46,37 @@ class LibraryLocationTest {
             base.deleteRecursively()
         }
     }
+
+    @Test
+    fun fallsBackToPrivateStorageWhenTheSharedFolderIsNotWritable() {
+        val base = tempDir()
+        try {
+            val private = File(base, "private/library").apply { mkdirs() }
+            File(private, "a.md").writeText("kept")
+            val shared = File(base, "shared").apply { mkdirs() }
+            val external = File(shared, "library")
+            assertTrue(shared.setWritable(false))
+            if (shared.canWrite()) return // running as root: permissions can't be tested
+
+            assertEquals(private, LibraryLocation.choose(private, external))
+            assertEquals("kept", File(private, "a.md").readText())
+            assertEquals("no shared storage at all", private, LibraryLocation.choose(private, null))
+        } finally {
+            File(base, "shared").setWritable(true)
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun usesTheSharedFolderWhenWritable() {
+        val base = tempDir()
+        try {
+            val private = File(base, "private/library")
+            val external = File(base, "shared/library")
+            assertEquals(external, LibraryLocation.choose(private, external))
+            assertTrue(external.isDirectory)
+        } finally {
+            base.deleteRecursively()
+        }
+    }
 }
