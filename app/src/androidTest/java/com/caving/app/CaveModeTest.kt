@@ -77,11 +77,24 @@ class CaveModeTest {
 
     private fun shows(text: String, timeout: Long = TIMEOUT) = device.wait(Until.hasObject(By.text(text)), timeout) == true
 
+    /**
+     * The lowest y a tap can safely use. With gesture navigation (Android 15's emulator) the
+     * bottom of the screen belongs to system gestures, and a tap there never reaches the app.
+     */
+    private val safeBottom get() = device.displayHeight - (64 * app.resources.displayMetrics.density).toInt()
+
+    /** Taps [obj] in its part above the gesture area (its middle, if that's clear of it). */
+    private fun tap(obj: UiObject2) {
+        val b = obj.visibleBounds
+        val y = b.centerY().coerceAtMost(safeBottom).coerceIn(b.top + 2, maxOf(b.top + 2, b.bottom - 2))
+        device.click(b.centerX(), y)
+    }
+
     /** Taps [text], finding it again if the screen changed between finding and tapping it. */
     private fun click(text: String) {
         for (attempt in 1..3) {
             try {
-                find(text).click()
+                tap(find(text))
                 device.waitForIdle()
                 return
             } catch (e: androidx.test.uiautomator.StaleObjectException) {
@@ -150,10 +163,11 @@ class CaveModeTest {
         }
     }
 
-    /** Scrolls up until [text] is on screen. */
+    /** Scrolls up until [text] is on screen and clear of the gesture area at the bottom. */
     private fun scrollTo(text: String) {
         repeat(8) {
-            if (device.hasObject(By.text(text))) return
+            val obj = device.findObject(By.text(text))
+            if (obj != null && obj.visibleBounds.bottom < safeBottom) return
             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
             device.waitForIdle()
         }
@@ -199,7 +213,7 @@ class CaveModeTest {
         // the first tap, so tap again until the dialog shows.)
         clickUntilShown("Exit", "Exit cave mode?")
         // The dialog's Exit button is above the navigation bar's Exit.
-        device.findObjects(By.text("Exit")).minByOrNull { it.visibleBounds.top }!!.click()
+        tap(device.findObjects(By.text("Exit")).minByOrNull { it.visibleBounds.top }!!)
         SystemClock.sleep(2_000)
         assertTrue("still in cave mode until the PIN is entered", runBlocking { prefs.caveState.first().active })
         shell("input text $PIN")

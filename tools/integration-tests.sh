@@ -10,8 +10,8 @@
 # Start an emulator first (Android Studio's Device Manager, or `emulator -avd <name>`).
 # The emulator is picked from ANDROID_SERIAL, or the only emulator-* in `adb devices`.
 #
-# These tests clear the app's library and uninstall the app (Gradle does that after the
-# instrumented tests), so they refuse to run on a phone unless CAVING_TEST_ALLOW_PHONE=1.
+# These tests reinstall the app, clear its library and change device settings (a PIN lock,
+# aeroplane mode), so they refuse to run on a phone unless CAVING_TEST_ALLOW_PHONE=1.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,7 +34,7 @@ case "$serial" in
     emulator-*) ;;
     *)
         if [ "${CAVING_TEST_ALLOW_PHONE:-}" != 1 ]; then
-            echo "$serial isn't an emulator. These tests clear the app's library and uninstall the app;" >&2
+            echo "$serial isn't an emulator. These tests reinstall the app and clear its library;" >&2
             echo "set CAVING_TEST_ALLOW_PHONE=1 to run them on a phone anyway." >&2
             exit 1
         fi
@@ -61,10 +61,11 @@ for a in window_animation_scale transition_animation_scale animator_duration_sca
 done
 
 echo "== App: instrumented tests"
-./gradlew --no-daemon connectedDebugAndroidTest
+# Leaves the app and its test APK installed for the manager's tests below (Gradle would
+# otherwise uninstall both, and they'd have to be installed again).
+./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
 
 echo "== Manager and app together"
-./gradlew --no-daemon installDebug installDebugAndroidTest
 # The app creates its library folder the first time it runs.
 adb shell am start -W -n com.caving.app/.MainActivity >/dev/null
 sleep 2
