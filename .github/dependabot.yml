@@ -1,0 +1,35 @@
+# Dependabot opens pull requests to keep dependencies up to date, once a week. CI runs on each
+# one, so a passing PR is usually safe to merge.
+#
+# Minor and patch updates are grouped into one PR per ecosystem to keep the noise down; major
+# updates, which may need code changes, get a PR each. (Security fixes are separate: Dependabot
+# opens those as soon as an alert appears, whatever the schedule.)
+version: 2
+updates:
+  # The Android app: gradle/libs.versions.toml, the Gradle plugins and the Gradle wrapper.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      gradle-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Caving Manager's Rust crates (management_app/Cargo.toml and Cargo.lock).
+  - package-ecosystem: cargo
+    directory: /management_app
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  # The workflows pin third-party actions to commit hashes (so a moved tag can't change what
+  # runs); Dependabot updates the hash and the version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
