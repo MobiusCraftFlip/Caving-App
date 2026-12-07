@@ -7,6 +7,7 @@ import com.caving.app.comms.RadioStatus
 import com.caving.app.comms.SmsSender
 import com.caving.app.data.Prefs
 import com.caving.app.library.ImportManager
+import com.caving.app.library.LibraryLocation
 import com.caving.app.library.LibraryRepository
 import com.caving.app.sync.CloudSync
 import kotlinx.coroutines.CoroutineScope
@@ -18,7 +19,7 @@ class AppContainer(context: Context) {
     /** For work that must outlive a screen (e.g. saving a note when it is closed). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val prefs = Prefs(context)
-    val library = LibraryRepository(File(context.filesDir, "library"))
+    val library = LibraryRepository(LibraryLocation.libraryDir(context))
     val importer = ImportManager(context, library)
     val cloud = CloudSync(context, library, appScope)
     val radio = RadioStatus(context)

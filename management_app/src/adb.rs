@@ -1,20 +1,22 @@
 //! Thin wrapper around the `adb` command-line tool.
 //!
-//! The caving app keeps its library in private app storage (`files/library`). A debug build
-//! is "debuggable", so `adb shell run-as <package>` can read and write it without root.
-//! Uploads are pushed to a world-readable temp dir first and then copied in with `run-as`.
+//! The caving app keeps its library in its own folder in shared storage
+//! (`/sdcard/Android/data/com.caving.app/files/library`), which the adb shell can read and write
+//! with any build of the app, release included. Files are listed and changed with `adb shell`,
+//! uploaded with `adb push` and downloaded as a tar stream with `adb exec-out`.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const PACKAGE: &str = "com.caving.app";
-pub const LIBRARY: &str = "files/library";
+/// The app's folder in shared storage, which Android creates when the app first runs.
+pub const APP_DIR: &str = "/sdcard/Android/data/com.caving.app/files";
+pub const LIBRARY: &str = "/sdcard/Android/data/com.caving.app/files/library";
 /// Per-folder file of document types, shared with the app: one `type<TAB>name` line per file.
 pub const TYPES_FILE: &str = ".doctypes";
 /// Valid document types (the app's `DocType` keys).
 pub const DOC_TYPES: [&str; 3] = ["survey", "route", "topo"];
-const TMP: &str = "/data/local/tmp/caving_manager";
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -223,20 +225,16 @@ impl Adb {
         Ok(stdout)
     }
 
-    /// Runs a shell script on the device as the caving app (inside its private storage).
-    fn run_as(&self, script: &str) -> Result<String> {
-        // `adb shell` hands its arguments to the device shell as one command line, so the
-        // script is quoted once for that shell; run-as then passes it straight to `sh -c`.
-        let line = format!("run-as {PACKAGE} sh -c {} ; echo \"__EXIT=$?\"", sh_quote(script));
+    /// Runs a shell script on the device, in the app's folder. Fails with a clear message if
+    /// the folder isn't there: the app isn't installed, or hasn't been opened since installing.
+    fn run_sh(&self, script: &str) -> Result<String> {
+        let line = format!("sh -c {} ; echo \"__EXIT=$?\"", sh_quote(&app_script(script)));
         let out = self.run(&["shell", &line])?;
         let (body, code) = split_exit(&out);
         if code != 0 {
             let msg = body.trim();
-            if msg.contains("not debuggable") {
-                return Err("The installed caving app is not a debug build, so its files can't be managed.".into());
-            }
-            if msg.contains("unknown package") {
-                return Err("The caving app is not installed on this phone.".into());
+            if code == NO_APP_EXIT && msg.contains(NO_APP) {
+                return Err("The caving app's folder isn't on this phone. Install the app and open it once.".into());
             }
             return Err(if msg.is_empty() { format!("Command failed (exit {code})") } else { msg.to_string() });
         }
@@ -280,14 +278,14 @@ impl Adb {
             d = sh_quote(&dir),
             types = TYPES_FILE
         );
-        Ok(parse_listing(&self.run_as(&script)?))
+        Ok(parse_listing(&self.run_sh(&script)?))
     }
 
     /// Reads a small text file in library folder `dir`; `None` if there's no such file.
     pub fn read_text(&self, dir: &str, name: &str) -> Result<Option<String>> {
         validate_name(name)?;
         let path = sh_quote(&library_path(&join_rel(dir, name)));
-        let out = self.run_as(&format!("if [ -f {path} ]; then echo __FILE__; cat {path}; fi; true"))?;
+        let out = self.run_sh(&format!("if [ -f {path} ]; then echo __FILE__; cat {path}; fi; true"))?;
         Ok(out.split_once("__FILE__").map(|(_, t)| t.trim_start_matches('\r').strip_prefix('\n').unwrap_or(t).to_string()))
     }
 
@@ -296,7 +294,7 @@ impl Adb {
         validate_name(name)?;
         let path = library_path(&join_rel(dir, name));
         let tmp = format!("{}/.{name}.tmp", library_path(dir));
-        self.run_as(&format!(
+        self.run_sh(&format!(
             "printf '%s' {text} > {tmp} && mv {tmp} {path}",
             text = sh_quote(text),
             tmp = sh_quote(&tmp),
@@ -305,13 +303,13 @@ impl Adb {
         .map(|_| ())
     }
 
-    /// Writes a file in the app's private `files` folder (outside the library), readable only by the app.
+    /// Writes a file in the app's folder, beside the library (not in it).
     pub fn write_app_file(&self, name: &str, text: &str) -> Result<()> {
         validate_name(name)?;
-        let path = format!("files/{name}");
-        let tmp = format!("files/.{name}.tmp");
-        self.run_as(&format!(
-            "umask 077 && mkdir -p files && printf '%s' {text} > {tmp} && mv {tmp} {path}",
+        let path = format!("{APP_DIR}/{name}");
+        let tmp = format!("{APP_DIR}/.{name}.tmp");
+        self.run_sh(&format!(
+            "printf '%s' {text} > {tmp} && mv {tmp} {path}",
             text = sh_quote(text),
             tmp = sh_quote(&tmp),
             path = sh_quote(&path)
@@ -321,7 +319,7 @@ impl Adb {
 
     /// Every folder in the library (library paths).
     pub fn folders(&self) -> Result<Vec<String>> {
-        let out = self.run_as(&format!("cd {} && find . -type d", sh_quote(LIBRARY)))?;
+        let out = self.run_sh(&format!("cd {} && find . -type d", sh_quote(LIBRARY)))?;
         Ok(crate::library::folders_from(out.lines().map(|l| (l.trim_end_matches('\r').to_string(), true))))
     }
 
@@ -331,12 +329,12 @@ impl Adb {
             "cd {} && find . -name {TYPES_FILE} -exec grep -H \"^topo$(printf '\\t')\" {{}} + ; true",
             sh_quote(LIBRARY)
         );
-        Ok(crate::sidecar::parse_topo_grep(&self.run_as(&script)?))
+        Ok(crate::sidecar::parse_topo_grep(&self.run_sh(&script)?))
     }
 
     pub fn make_dir(&self, parent: &str, name: &str) -> Result<()> {
         validate_name(name)?;
-        self.run_as(&format!("mkdir -p {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
+        self.run_sh(&format!("mkdir -p {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
     }
 
     /// Moves or renames a file or folder (library paths), refusing if something already has the new path.
@@ -345,7 +343,7 @@ impl Adb {
         check_rel(to)?;
         let src = library_path(from);
         let dst = library_path(to);
-        self.run_as(&format!(
+        self.run_sh(&format!(
             "[ -e {d} ] && {{ echo 'Something with that name already exists'; exit 1; }}; mv {s} {d}",
             s = sh_quote(&src),
             d = sh_quote(&dst)
@@ -356,12 +354,13 @@ impl Adb {
     /// Removes a file or folder and everything in it.
     pub fn remove(&self, parent: &str, name: &str) -> Result<()> {
         validate_name(name)?;
-        self.run_as(&format!("rm -rf {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
+        self.run_sh(&format!("rm -rf {}", sh_quote(&library_path(&join_rel(parent, name))))).map(|_| ())
     }
 
     /// Copies local files or folders into library folder `dest`.
     pub fn upload(&self, locals: &[PathBuf], dest: &str, log: &mut dyn FnMut(String)) -> Result<usize> {
-        self.run(&["shell", &format!("rm -rf {TMP} && mkdir -p {TMP}")])?;
+        let dest_dir = library_path(dest);
+        self.run_sh(&format!("mkdir -p {}", sh_quote(&dest_dir)))?;
         let mut count = 0;
         for local in locals {
             let name = local
@@ -370,19 +369,11 @@ impl Adb {
                 .ok_or_else(|| format!("Bad path {}", local.display()))?;
             validate_name(&name)?;
             log(format!("Uploading {name}…"));
-            self.run(&["push", &local.to_string_lossy(), &format!("{TMP}/")])?;
+            // adb passes the destination to the device without a shell, so it isn't quoted.
+            self.run(&["push", &local.to_string_lossy(), &format!("{dest_dir}/")])?;
             count += 1;
         }
-        // Make the pushed files readable by the app user, then copy them into the library.
-        self.run(&["shell", &format!("chmod -R a+rX {TMP}")])?;
-        let dest_dir = library_path(dest);
-        let result = self.run_as(&format!(
-            "mkdir -p {d} && cp -r {tmp}/. {d}/",
-            d = sh_quote(&dest_dir),
-            tmp = TMP
-        ));
-        let _ = self.run(&["shell", &format!("rm -rf {TMP}")]);
-        result.map(|_| count)
+        Ok(count)
     }
 
     /// Downloads entries (files or folders) from library folder `parent` into local `dest`.
@@ -392,7 +383,7 @@ impl Adb {
         }
         let quoted: Vec<String> = names.iter().map(|n| sh_quote(n)).collect();
         let script = format!("cd {} && tar -cf - {}", sh_quote(&library_path(parent)), quoted.join(" "));
-        let line = format!("run-as {PACKAGE} sh -c {}", sh_quote(&script));
+        let line = format!("sh -c {}", sh_quote(&app_script(&script)));
         let mut child = self
             .cmd()
             .args(["exec-out", &line])
@@ -462,6 +453,16 @@ impl crate::library::Library for Adb {
     fn download(&self, parent: &str, names: &[String], dest: &Path) -> Result<usize> {
         Adb::download(self, parent, names, dest)
     }
+}
+
+/// Printed, with exit code [NO_APP_EXIT], when the app's folder is missing.
+const NO_APP: &str = "__NO_APP__";
+const NO_APP_EXIT: i32 = 97;
+
+/// `script`, run only if the app's folder exists. Without that check, `mkdir -p` would create
+/// the folder for an app that isn't installed, and Android would then refuse to give it to the app.
+fn app_script(script: &str) -> String {
+    format!("[ -d {APP_DIR} ] || {{ echo {NO_APP}; exit {NO_APP_EXIT}; }}; {script}")
 }
 
 fn split_exit(out: &str) -> (String, i32) {
@@ -589,7 +590,9 @@ mod tests {
         assert_eq!(join_rel("a", "x"), "a/x");
         assert_eq!(parent_rel("a/b/c"), "a/b");
         assert_eq!(parent_rel("a"), "");
-        assert_eq!(library_path(""), "files/library");
+        assert_eq!(library_path(""), "/sdcard/Android/data/com.caving.app/files/library");
+        assert_eq!(library_path("a b"), "/sdcard/Android/data/com.caving.app/files/library/a b");
+        assert!(app_script("ls").ends_with("; ls"));
         assert_eq!(unescape_properties("C\\:/Users/x"), "C:/Users/x");
     }
 

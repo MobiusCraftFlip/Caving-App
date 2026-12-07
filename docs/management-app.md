@@ -27,8 +27,10 @@ the manager works on it directly, with no copy on the PC.
   `~/.config/caving-manager/cloud.json` (`$XDG_CONFIG_HOME` if set; `%APPDATA%\CavingManager\cloud.json`
   on Windows), readable
   only by you. The secret key never goes to the UI: an empty field keeps the saved one.
-- **Send to phone** copies the settings, keys included, into the app's private
-  `files/cloud.json` over USB (`Adb::write_app_file`), so the phone can sync without typing them.
+- **Send to phone** copies the settings, keys included, to the phone over USB
+  (`Adb::write_app_file`), so it can sync without typing them. They go to `cloud.json` in the
+  app's folder, beside the library. The next time the app reads its settings (when it starts, or
+  when its cloud screens open) it moves them into its private storage and deletes that copy.
 - **Phone library / ☁ Cloud library** switch what the file list shows. Everything works the same
   on both: upload (files, folders, drag and drop), download, new folder, rename, move, delete, marking,
   viewing, OCR, topo markers, routes and the scale. Viewer tabs of cloud files have a ☁.
@@ -313,32 +315,39 @@ described in [library-and-viewers.md](library-and-viewers.md#converting-pdf-rout
 | `install-desktop.ps1` / `install-desktop.sh` | Add the manager to the Start menu (Windows) / the app menu, with icons in `~/.local/share` (Linux) |
 | `qt-env.ps1` | Windows: finds Qt and Cargo for the other `.ps1` scripts |
 
-## How it reaches the app's private files
+## How it reaches the app's files
 
-The library is in the app's **private** storage (`/data/data/com.caving.app/files/library`),
-which adb can't normally read. A **debug** build is marked debuggable, so
-`adb shell run-as com.caving.app …` runs commands as the app's own user. Every file operation
-uses that:
+The library is in the app's own folder in shared storage,
+`/sdcard/Android/data/com.caving.app/files/library`. Android creates the folder when the app first
+runs and lets the app use it without any permission. Other apps can't read it (Android 11 and
+later), but the adb shell can, so the manager works with **any build** of the app, release
+included. Every file operation is a plain `adb shell` script:
 
 | Operation | Implementation |
 |---|---|
-| List | `run-as … sh -c 'cd files/library/<dir> && for f in *; do printf "type\|size\|mtime\|name"…'` |
+| List | `sh -c 'cd <library>/<dir> && for f in *; do printf "type\|size\|mtime\|name"…'` |
 | New folder / rename / move / delete | `mkdir -p`, `mv` (refuses if the target exists), `rm -rf`; renames, moves and deletes also update `.doctypes`, and a document's sidecar file |
 | Folders to move to | `find . -type d` in the library (hidden folders left out) |
 | Small text files (`.doctypes`, topo marks) | Read with `cat`; written in one step with `printf … > .name.tmp && mv` |
 | Mark as | Read the folder's `.doctypes`, change the selected names, write it back (`printf … > .doctypes.tmp && mv`), or remove it when empty |
-| Upload | `adb push` each item to `/data/local/tmp/caving_manager/`, `chmod -R a+rX`, then `run-as … cp -r` into the library, then delete the temp dir |
-| Download | `adb exec-out run-as … tar -cf - <names>`, streamed into the `tar` crate and unpacked with `unpack_in` (refuses paths that escape the target folder) |
+| Upload | `mkdir -p` the folder, then `adb push` each item straight into it |
+| Download | `adb exec-out sh -c 'cd … && tar -cf - <names>'`, streamed into the `tar` crate and unpacked with `unpack_in` (refuses paths that escape the target folder) |
 
 Shell safety:
 - every path goes through `sh_quote`
-- the `run-as` script is quoted once more for the device shell
+- each script is quoted once more for `sh -c` on the device
 - names are checked by `validate_name` (no `/`, `.`, `..` or NUL)
-- `run_as` appends `echo __EXIT=$?` to recover the real exit code, and turns "not debuggable"
-  and "unknown package" into readable errors
+- `run_sh` appends `echo __EXIT=$?` to recover the real exit code
+- every script first checks that `/sdcard/Android/data/com.caving.app/files` exists, and fails
+  with "Install the app and open it once" if not. Without that check, `mkdir -p` would create
+  the folder from the shell, and Android would then refuse to give it to the app.
 
-A **release** build of the app isn't debuggable, so file management won't work with it. Install
-and launch still do.
+Files the manager writes are owned by the adb shell user, but Android gives the app full access
+to everything in its folder, so the app reads, renames and deletes them like its own.
+
+Older versions of the app kept the library in private storage (`files/library`), which only a
+debug build could reach (`run-as`). The app moves such a library to the shared folder the first
+time it starts.
 
 ## Threading model
 

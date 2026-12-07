@@ -91,8 +91,8 @@ user onto the lock screen.
                                          │
               ┌──────────────────────────┴──────────┐      ┌──────────────────────┐
               │ LibraryRepository                   │◀─────│ ImportManager (SAF)  │
-              │ filesDir/library/** (real files)    │      └──────────────────────┘
-              │ version: StateFlow<Int> (re-list)   │◀───── Caving Manager (adb run-as)
+              │ Android/data/…/files/library/**     │      └──────────────────────┘
+              │ version: StateFlow<Int> (re-list)   │◀───── Caving Manager (adb shell/push)
               └─────────────────────────────────────┘
 ```
 

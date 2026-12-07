@@ -65,8 +65,8 @@ the SDK from `local.properties` (Android Studio writes it) or `ANDROID_HOME`.
 .\gradlew.bat assembleDebug      # Windows
 ```
 
-The APK is in `app/build/outputs/apk/debug/`. The manager can only manage files with a debug
-build.
+The APK is in `app/build/outputs/apk/debug/`. `assembleRelease` builds a smaller, optimised APK
+in `app/build/outputs/apk/release/`; the manager works with either.
 
 ### Caving Manager
 
