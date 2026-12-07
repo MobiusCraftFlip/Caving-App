@@ -72,14 +72,39 @@ jobs:
           echo "::add-mask::$(jq -r .secret_key <<<"$settings")"
           echo "CAVING_S3_TEST=$settings" >> "$GITHUB_ENV"
 
+      # A booted emulator, saved as a snapshot and cached, so test runs resume it instead of
+      # cold-booting (about a minute saved per job).
+      - name: Emulator snapshot cache
+        id: avd-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ matrix.api-level }}-google_apis-x86_64-v1
+
+      - name: Create the emulator and its snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: false
+          emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: echo "Saved the emulator snapshot."
+
+      # Resumes the snapshot and doesn't save the run's changes back to it.
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
+          force-avd-creation: false
           disable-animations: true
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-window -no-snapshot-save -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: bash tools/integration-tests.sh
 
       # Failures as annotations on the pull request, and a results table in the run's summary.

@@ -8,8 +8,8 @@
 # Start an emulator first (Android Studio's Device Manager). The emulator is picked from
 # ANDROID_SERIAL, or the only emulator-* in `adb devices`.
 #
-# These tests clear the app's library and uninstall the app (Gradle does that after the
-# instrumented tests), so they refuse to run on a phone unless CAVING_TEST_ALLOW_PHONE=1.
+# These tests reinstall the app, clear its library and change device settings (a PIN lock,
+# aeroplane mode), so they refuse to run on a phone unless CAVING_TEST_ALLOW_PHONE=1.
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
@@ -31,7 +31,7 @@ if (-not $serial) {
     $serial = $emulators[0]
 }
 if (-not $serial.StartsWith("emulator-") -and $env:CAVING_TEST_ALLOW_PHONE -ne "1") {
-    throw "$serial isn't an emulator. These tests clear the app's library and uninstall the app; set CAVING_TEST_ALLOW_PHONE=1 to run them on a phone anyway."
+    throw "$serial isn't an emulator. These tests reinstall the app and clear its library; set CAVING_TEST_ALLOW_PHONE=1 to run them on a phone anyway."
 }
 $env:ANDROID_SERIAL = $serial   # Gradle's connected tests honour it, so only this device is used
 function Dev { & $adb -s $serial @args }
@@ -43,10 +43,10 @@ Write-Host "== Testing on $serial (Android $((Dev shell getprop ro.build.version
 foreach ($a in "window_animation_scale", "transition_animation_scale", "animator_duration_scale") { Dev shell settings put global $a 0 }
 
 Write-Host "== App: instrumented tests"
-.\gradlew.bat --no-daemon connectedDebugAndroidTest; Check "Instrumented tests"
+# Leaves the app and its test APK installed for the manager's tests below.
+.\gradlew.bat --no-daemon connectedDebugAndroidTest "-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true"; Check "Instrumented tests"
 
 Write-Host "== Manager and app together"
-.\gradlew.bat --no-daemon installDebug installDebugAndroidTest; Check "Installing the app"
 # The app creates its library folder the first time it runs.
 Dev shell am start -W -n com.caving.app/.MainActivity | Out-Null
 Start-Sleep 2
