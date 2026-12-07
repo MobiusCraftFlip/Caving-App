@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 toml = "1.2"
 imagesize = "0.15"
 kamadak-exif = "0.6"
-zune-jpeg = "0.4"
+zune-jpeg = "0.5"
 base64 = "0.23"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # 3.5.x: 3.6 switched its TLS crypto from ring to aws-lc-rs, which needs CMake to build.
@@ -24,7 +24,7 @@ ureq = "~3.5"
 sha1 = "0.11"
 roxmltree = "0.21"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
-zune-png = "0.4"
+zune-png = "0.5"
 sha2 = "0.11"
 hmac = "0.13"
 
