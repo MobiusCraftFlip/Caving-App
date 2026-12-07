@@ -14,6 +14,9 @@ The first version of the app and the manager.
 #### Library and documents
 - The library is a folder of PDFs, images, Markdown files and notes on the phone, with a folder
   browser, import, rename, move and delete.
+- The library is kept in the app's folder in shared storage
+  (`Android/data/com.caving.app/files/library`), where a computer can reach it over USB with a
+  release build. A library in private storage from an older version is moved there on first start.
 - PDFs and images can be marked as a **survey**, **route description** or **rigging topo**, each
   shown with its own icon. Marks are kept in a `.doctypes` file in each folder, so they stay with
   the files when they're renamed or moved.
@@ -63,6 +66,8 @@ The first version of the app and the manager.
 #### Library
 - Browses the app's library over USB. Files and folders can be uploaded (including by drag and
   drop from the file manager), downloaded, renamed, created and deleted.
+- Works with release builds of the app: it uses plain `adb shell` and `adb push` on the app's
+  shared folder instead of `run-as`, which needed a debug build.
 - **Move to…** and drag and drop onto folders and **↑ Up**. Moves take the document's mark and its
   sidecar along and rewrite topo paths. A move is refused if it would overwrite something or
   move a folder into itself.

@@ -32,8 +32,8 @@ Install on a phone with USB debugging enabled:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Or use the desktop manager's **Build debug APK & install**. Use the **debug** build if you want
-the manager to manage files (see [management-app.md](management-app.md)).
+Or use the desktop manager's **Build debug APK & install**. The manager can manage the files of
+a debug or a release build (see [management-app.md](management-app.md)).
 
 **Low-memory machines:** Gradle, the Kotlin daemon and the test JVM can run out of memory (on
 Windows: "paging file is too small"). Build one thing at a time, and if needed (use `./gradlew`

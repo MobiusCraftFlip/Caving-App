@@ -327,7 +327,7 @@ ApplicationWindow {
                         wrapMode: Text.WordWrap
                         opacity: 0.7
                         text: "Double-click a folder to open it, or a file to view it. Drag files or folders from the file manager onto the list to upload, or drag rows onto a folder (or ↑ Up) to move them. " +
-                              "File management needs a debug build of the caving app."
+                              "Open the caving app once after installing it, so its library folder exists."
                     }
                 }
             }
