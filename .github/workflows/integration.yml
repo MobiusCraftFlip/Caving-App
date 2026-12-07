@@ -65,6 +65,13 @@ jobs:
           ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
           (cd management_app && cargo test --locked --no-run)
 
+      # A throwaway S3 server for the cloud tests, reached by the emulator through adb reverse.
+      - name: Start a test S3 server (Garage)
+        run: |
+          settings=$(tools/garage-test-server.sh start)
+          echo "::add-mask::$(jq -r .secret_key <<<"$settings")"
+          echo "CAVING_S3_TEST=$settings" >> "$GITHUB_ENV"
+
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -75,8 +82,9 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: bash tools/integration-tests.sh
 
+      # Every run, so the latest reports on main can be published (reports.yml).
       - name: Upload test reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: integration-reports-api-${{ matrix.api-level }}
