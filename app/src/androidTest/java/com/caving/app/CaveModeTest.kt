@@ -90,6 +90,18 @@ class CaveModeTest {
         device.click(b.centerX(), y)
     }
 
+    /** Runs [block] again (up to 3 times) if the screen changed under an element it was using. */
+    private fun <T> retryStale(block: () -> T): T {
+        repeat(2) {
+            try {
+                return block()
+            } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
+        return block()
+    }
+
     /** Taps [text], finding it again if the screen changed between finding and tapping it. */
     private fun click(text: String) {
         for (attempt in 1..3) {
@@ -166,8 +178,8 @@ class CaveModeTest {
     /** Scrolls up until [text] is on screen and clear of the gesture area at the bottom. */
     private fun scrollTo(text: String) {
         repeat(8) {
-            val obj = device.findObject(By.text(text))
-            if (obj != null && obj.visibleBounds.bottom < safeBottom) return
+            val clear = retryStale { device.findObject(By.text(text))?.let { it.visibleBounds.bottom < safeBottom } == true }
+            if (clear) return
             // Slowly, so the list doesn't fling: a tap on a list that's still moving only stops it.
             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 100)
             device.waitForIdle()
@@ -215,7 +227,7 @@ class CaveModeTest {
         // the first tap, so tap again until the dialog shows.)
         clickUntilShown("Exit", "Exit cave mode?")
         // The dialog's Exit button is above the navigation bar's Exit.
-        tap(device.findObjects(By.text("Exit")).minByOrNull { it.visibleBounds.top }!!)
+        retryStale { tap(device.findObjects(By.text("Exit")).minByOrNull { it.visibleBounds.top }!!) }
         SystemClock.sleep(2_000)
         assertTrue("still in cave mode until the PIN is entered", runBlocking { prefs.caveState.first().active })
         shell("input text $PIN")
@@ -246,8 +258,8 @@ class CaveModeTest {
         shell("cmd connectivity airplane-mode enable")
         enterCaveMode()
         click("Call/SMS")
-        field("Search contacts or type a number").text = "07700900123"
-        field("Text message").text = "Out of the cave at 16:40"
+        retryStale { field("Search contacts or type a number").text = "07700900123" }
+        retryStale { field("Text message").text = "Out of the cave at 16:40" }
         hideKeyboard()
         scrollTo("Queue SMS (sends when signal found)")
         click("Queue SMS (sends when signal found)")
@@ -256,9 +268,12 @@ class CaveModeTest {
         assertTrue("queued while there's no signal (${status()}; ${capture()})", status() == SmsStatus.QUEUED)
 
         shell("cmd connectivity airplane-mode disable")
+        // SENDING means the app has handed the message to Android once the signal came back, which
+        // is what this tests; SENT and DELIVERED depend on the emulator's simulated radio replying.
+        val handedOver = listOf(SmsStatus.SENDING, SmsStatus.SENT, SmsStatus.DELIVERED)
         val deadline = SystemClock.elapsedRealtime() + 120_000
-        while (status() !in listOf(SmsStatus.SENT, SmsStatus.DELIVERED, SmsStatus.FAILED) && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(1_000)
-        assertTrue("sent once the signal came back (${status()}; ${capture()})", status() in listOf(SmsStatus.SENT, SmsStatus.DELIVERED))
+        while (status() !in handedOver && status() != SmsStatus.FAILED && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(1_000)
+        assertTrue("sent once the signal came back (${status()}; ${capture()})", status() in handedOver)
     }
 
     private companion object {
