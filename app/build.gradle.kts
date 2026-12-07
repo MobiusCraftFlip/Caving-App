@@ -73,6 +73,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // org.xmlpull for unit tests (Android has its own KXml at runtime; android.jar only has stubs).
+    testImplementation(libs.kxml2)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
