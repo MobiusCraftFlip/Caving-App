@@ -61,7 +61,7 @@ The first version of the app and the manager.
 ### Caving Manager (desktop, Windows and Linux)
 
 #### Phone and app
-- Installs the app from an APK, or builds the debug APK with Gradle and installs it.
+- Installs the app from an APK, or builds the debug or release APK with Gradle and installs it.
 - Launches and force-stops the app.
 - Checks the app's version, and works when the app isn't installed.
 - **Install adb… / Update adb…** downloads Google's newest stable platform-tools, checked against

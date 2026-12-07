@@ -3,7 +3,7 @@
 `management_app/` is a desktop utility (Windows and Linux), written in Rust with a Qt 6 / QML UI via
 [cxx-qt](https://github.com/KDAB/cxx-qt). Over USB it:
 
-- installs the caving app from an APK, or builds the debug APK with Gradle and installs it
+- installs the caving app from an APK, or builds the debug or release APK with Gradle and installs it (the release build is minified, and signed with the same key as debug builds, so it installs over them)
 - launches or force-stops the app
 - browses the app's library and uploads, downloads, renames, moves, creates and deletes files and
   folders (drag and drop from the file manager works too)
