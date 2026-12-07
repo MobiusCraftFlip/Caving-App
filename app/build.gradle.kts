@@ -5,7 +5,10 @@ plugins {
 
 android {
     namespace = "com.caving.app"
-    compileSdk = 37
+    // 37.1: Compose 1.13 (BOM 2026.12) needs Android API 37.1 to compile against.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.caving.app"
