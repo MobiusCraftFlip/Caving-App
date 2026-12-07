@@ -17,6 +17,8 @@ The first version of the app and the manager.
 - The library is kept in the app's folder in shared storage
   (`Android/data/com.caving.app/files/library`), where a computer can reach it over USB with a
   release build. A library in private storage from an older version is moved there on first start.
+  If that folder can't be written (for example it was created over adb before the app first
+  ran), the app keeps the library in private storage instead of failing to start.
 - PDFs and images can be marked as a **survey**, **route description** or **rigging topo**, each
   shown with its own icon. Marks are kept in a `.doctypes` file in each folder, so they stay with
   the files when they're renamed or moved.
@@ -108,5 +110,9 @@ The first version of the app and the manager.
   text and the licences of the third-party software used.
 - A GitHub Actions workflow (`.github/workflows/test.yml`) runs the Android and manager unit
   tests on Linux and Windows.
+- Integration tests on an Android emulator: instrumented tests drive the app's UI and check the
+  library on disk, and the manager's emulator tests work on the same library as the app and check
+  each other's changes. `tools/integration-tests.sh` (or `.ps1`) runs them, refusing to run on a
+  phone; `.github/workflows/integration.yml` runs them in CI on Android 11 and 15.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

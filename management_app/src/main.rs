@@ -10,6 +10,8 @@ mod cloud;
 mod adb_install;
 mod manager;
 mod preview;
+#[cfg(test)]
+mod emulator_tests;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 

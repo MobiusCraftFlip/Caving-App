@@ -62,6 +62,50 @@ Without either, Gradle uses the machine's own debug key.
 |---|---|
 | `LibraryRepositoryTest` | create/rename/move/delete, name sanitising and de-duplication, path escape rejection, notes, one trip note per trip |
 | `PrefsPathTest` | favourites following renames and moves, and dropping on delete |
+| `LibraryLocationTest` | moving an old private library to shared storage, and falling back when shared storage can't be written |
+
+### Integration tests on an emulator
+
+These run the real app on an Android emulator. They **clear the app's library and uninstall the
+app**, so the scripts refuse to run on a phone (set `CAVING_TEST_ALLOW_PHONE=1` to override).
+Start an emulator (Android Studio's Device Manager, or `emulator -avd <name>`), then:
+
+```sh
+tools/integration-tests.sh       # Linux and macOS
+.\tools\integration-tests.ps1    # Windows
+```
+
+The script picks the emulator from `ANDROID_SERIAL` or the only `emulator-*` in `adb devices`,
+so a phone can stay plugged in. It turns off animations, runs the app's instrumented tests, then
+installs the app and its test APK and runs the manager's emulator tests.
+
+**App, instrumented** (`app/src/androidTest`, `gradlew connectedDebugAndroidTest`). Test files
+are made on the device (PNGs drawn on a bitmap, PDFs from `PdfDocument`), for a fictional cave.
+
+| Test | Covers |
+|---|---|
+| `LibraryUiTest` | through the real UI: browsing with document types, new folder, rename keeping the mark and sidecar, Mark as, Move (mark, sidecar and rewritten topo path), Delete, Markdown, PDF, a survey's topo marker opening the topo, the cave-mode checklist |
+| `NoteEditorTest` | autosave while typing, and saving when the editor is left before the autosave runs |
+| `StorageTest` | the library is in the app's shared folder, a private library moves across filesystems, cloud settings sent by the manager are imported and deleted |
+| `ManagerInteropTest` | the app's half of the manager ↔ app test; skipped unless run by it |
+
+**Manager ↔ app** (`management_app/src/emulator_tests.rs`, `#[ignore]`d unless asked for). The
+manager's real `Adb` code uploads a cave folder, marks files, writes a sidecar with a topo, a
+route and a scale, moves the survey and renames a file. Then `ManagerInteropTest` checks, through
+the app's `LibraryRepository`, that the app sees all of it, and makes changes of its own (a
+folder, a note, a drawn route, a new mark, a move), which the manager then checks over adb. A
+second test round-trips awkward names, nested folders and a 3 MB file. To run these alone:
+
+```sh
+./gradlew installDebug installDebugAndroidTest   # then open the app once
+cd management_app
+CAVING_TEST_SERIAL=emulator-5554 cargo test emulator_ -- --ignored --test-threads=1
+```
+
+Closing a test's activity after visiting the note screen through the app's navigation trips
+a Navigation lifecycle check ("State must be at least 'CREATED'") that real use doesn't (checked
+by hand with rotation and with Android destroying the activity), so `NoteEditorTest` hosts the
+editor directly.
 
 ### On-device checks worth repeating after changes
 
@@ -229,3 +273,9 @@ pull request, and by hand from the Actions tab. It has two jobs, each on `ubuntu
 
 Gradle, Cargo and Qt downloads are cached between runs. The ignored tests, which need a phone or
 an S3 server, don't run.
+
+[.github/workflows/integration.yml](../.github/workflows/integration.yml) runs the
+[integration tests](#integration-tests-on-an-emulator) on the same events: it builds everything,
+starts an emulator on `ubuntu-latest` with KVM (`android-emulator-runner`), on Android 11 (API 30)
+and Android 15 (API 35), and runs `tools/integration-tests.sh`. Test reports are uploaded when it
+fails.
