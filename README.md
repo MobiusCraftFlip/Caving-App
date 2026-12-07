@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/test.yml)
 [![Integration tests](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/integration.yml)
+[![Test reports](https://img.shields.io/badge/test%20reports-HTML-informational)](https://mobiuscraftflip.github.io/Caving-App/)
 [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 [![Android 8.1+](https://img.shields.io/badge/Android-8.1%2B-3DDC84?logo=android&logoColor=white)](docs/building-and-testing.md)
 [![Manager: Windows | Linux](https://img.shields.io/badge/manager-Windows%20%7C%20Linux-informational)](docs/management-app.md)
@@ -96,10 +97,15 @@ GitHub Actions runs, for every push to `main` and every pull request:
 
 - the Android unit tests on Linux, and the manager's `cargo test` on Linux and Windows
   ([test.yml](.github/workflows/test.yml))
-- integration tests on an Android emulator: the app driven through its UI, and the manager and
-  the app working on the same library ([integration.yml](.github/workflows/integration.yml)).
+- integration tests on an Android emulator: the app driven through its UI, cave mode across
+  the lock screen, the manager and the app working on the same library, and cloud sync end to
+  end against a throwaway S3 server ([integration.yml](.github/workflows/integration.yml)).
   Run them locally with `tools/integration-tests.sh` (or `.ps1`) and an emulator; see
   [docs/building-and-testing.md](docs/building-and-testing.md#integration-tests-on-an-emulator).
+
+Failing tests are annotated on pull requests. The HTML test reports of `main` and of each open
+pull request are published at <https://mobiuscraftflip.github.io/Caving-App/>, and each pull
+request gets a comment linking to its own.
 
 ## Contributing
 

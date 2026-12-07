@@ -14,7 +14,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.caving.app.MainActivity
 import com.caving.app.comms.SmsQueueProcessor
@@ -43,6 +42,9 @@ class CaveModeActivity : ComponentActivity() {
     private val screenOffTask = Runnable { ScreenOff.now(this) }
     private var idleSeconds = 60
     private var screenOffAllowed = false
+    /** Between onResume and onPause. (The lifecycle only reports RESUMED after onResume returns,
+     * too late for the scheduling done in onResume.) */
+    private var resumed = false
     private var wokeAt = 0L
     private var lastTouch = 0L
     private var lastActivity = 0L
@@ -98,6 +100,7 @@ class CaveModeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         // Resumed = the screen was just woken (or we came back from another screen).
         screenOffAllowed = ScreenOff.isAllowed(this)
         val now = SystemClock.elapsedRealtime()
@@ -109,6 +112,7 @@ class CaveModeActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        resumed = false
         handler.removeCallbacks(screenOffTask)
         super.onPause()
     }
@@ -154,7 +158,7 @@ class CaveModeActivity : ComponentActivity() {
 
     private fun scheduleScreenOff() {
         handler.removeCallbacks(screenOffTask)
-        if (!screenOffAllowed || idleSeconds <= 0 || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        if (!screenOffAllowed || idleSeconds <= 0 || !resumed) return
         var deadline = if (touchedSinceWake) lastTouch + idleSeconds * 1000L
         else wokeAt + minOf(ScreenOff.WAKE_SECONDS, idleSeconds) * 1000L
         if (aimlessTouch) deadline = minOf(deadline, lastActivity + ScreenOff.AIMLESS_SECONDS * 1000L)

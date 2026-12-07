@@ -65,18 +65,61 @@ jobs:
           ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
           (cd management_app && cargo test --locked --no-run)
 
+      # A throwaway S3 server for the cloud tests, reached by the emulator through adb reverse.
+      - name: Start a test S3 server (Garage)
+        run: |
+          settings=$(tools/garage-test-server.sh start)
+          echo "::add-mask::$(jq -r .secret_key <<<"$settings")"
+          echo "CAVING_S3_TEST=$settings" >> "$GITHUB_ENV"
+
+      # A booted emulator, saved as a snapshot and cached, so test runs resume it instead of
+      # cold-booting (about a minute saved per job).
+      - name: Emulator snapshot cache
+        id: avd-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ matrix.api-level }}-google_apis-x86_64-v1
+
+      - name: Create the emulator and its snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          disable-animations: false
+          emulator-options: -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: echo "Saved the emulator snapshot."
+
+      # Resumes the snapshot and doesn't save the run's changes back to it.
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
+          force-avd-creation: false
           disable-animations: true
-          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-window -no-snapshot-save -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: bash tools/integration-tests.sh
 
+      # Failures as annotations on the pull request, and a results table in the run's summary.
+      - name: Annotate test results
+        if: always()
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
+        with:
+          report_paths: app/build/outputs/androidTest-results/connected/debug/*.xml
+          annotate_only: true
+          detailed_summary: true
+          check_name: Emulator (API ${{ matrix.api-level }})
+
+      # Every run, for the HTML reports site (reports.yml).
       - name: Upload test reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: integration-reports-api-${{ matrix.api-level }}

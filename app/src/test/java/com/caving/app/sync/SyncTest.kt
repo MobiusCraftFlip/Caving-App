@@ -296,14 +296,23 @@ class SyncTest {
         assertEquals(CloudConfig(bucket = "b"), CloudConfig.fromJson("""{"bucket": "b", "extra": {"x": [1, "]"]}, "n": 3}"""))
     }
 
+    /**
+     * The real-server tests' settings, from CAVING_S3_TEST: the manager's JSON (as its tests and
+     * tools/garage-test-server.sh use), or `endpoint|bucket|access key|secret key`.
+     */
+    private fun realServerConfig(prefix: String): CloudConfig? {
+        val spec = System.getenv("CAVING_S3_TEST")?.trim() ?: return null
+        return if (spec.startsWith("{")) CloudConfig.fromJson(spec).copy(prefix = prefix)
+        else spec.split('|').let { (endpoint, bucket, ak, sk) -> CloudConfig(endpoint, "", bucket, prefix, ak, sk) }
+    }
+
     /** What the manager put in the cloud: set CAVING_S3_TEST as below, and CAVING_S3_PREFIX to its folder. */
     @Test
     fun managerUploads() {
-        val spec = System.getenv("CAVING_S3_TEST")
         val prefix = System.getenv("CAVING_S3_PREFIX")
-        assumeTrue("CAVING_S3_TEST / CAVING_S3_PREFIX not set", spec != null && prefix != null)
-        val (endpoint, bucket, ak, sk) = spec!!.split('|')
-        val cfg = CloudConfig(endpoint, "", bucket, prefix!!, ak, sk)
+        val cfg = prefix?.let { realServerConfig(it) }
+        assumeTrue("CAVING_S3_TEST / CAVING_S3_PREFIX not set", cfg != null)
+        cfg!!
         val r = engine.sync(S3Remote(S3Client(cfg), cfg.keyPrefix), cfg.identity)
         println("MANAGER FILES: " + root.walkTopDown().filter { it != root }.map { it.relativeTo(root).invariantSeparatorsPath + if (it.isDirectory) "/" else " (${it.length()})" }.sorted().toList())
         println("DOCTYPES: " + local(".doctypes"))
@@ -311,15 +320,14 @@ class SyncTest {
     }
 
     /**
-     * Against a real S3 server (or the manager's test server): set CAVING_S3_TEST to
-     * `endpoint|bucket|access key|secret key`. Works under the folder `caving-app-test/`.
+     * Against a real S3 server (or tools/garage-test-server.sh): set CAVING_S3_TEST (see
+     * [realServerConfig]). Works under the folder `caving-app-test/`.
      */
     @Test
     fun realServer() {
-        val spec = System.getenv("CAVING_S3_TEST")
-        assumeTrue("CAVING_S3_TEST not set", spec != null)
-        val (endpoint, bucket, ak, sk) = spec!!.split('|')
-        val cfg = CloudConfig(endpoint, "", bucket, "caving-app-test", ak, sk)
+        val cfg = realServerConfig("caving-app-test")
+        assumeTrue("CAVING_S3_TEST not set", cfg != null)
+        cfg!!
         val s3 = S3Client(cfg)
         for (o in s3.listAll(cfg.keyPrefix)) s3.delete(o.key)
         val r = S3Remote(s3, cfg.keyPrefix)

@@ -44,8 +44,11 @@ The first version of the app and the manager.
   background.
 - The whole library can be browsed in cave mode.
 - Calls and SMS use the phone's contacts. SMS is sent even when the signal state is unknown.
-- A trip summary, and a lock-screen notification to get back into the app.
-- The screen turns off when idle (via device admin): 15 s if it was woken and left untouched, or a
+- A trip summary, and a lock-screen notification to get back into the app. It uses a channel
+  that makes no sound but isn't "silent", because stock Android hides silent notifications on
+  the lock screen by default.
+- The screen turns off when idle (via device admin): 15 s if it was woken and left untouched (this
+  was only scheduled the first time cave mode opened, not on later wakes; fixed), or a
   chosen time after the last touch. If it's only being tapped (pocket touches) it turns off 1 min
   after the last real use; typing counts as use.
 
@@ -115,5 +118,9 @@ The first version of the app and the manager.
   library on disk, and the manager's emulator tests work on the same library as the app and check
   each other's changes. `tools/integration-tests.sh` (or `.ps1`) runs them, refusing to run on a
   phone; `.github/workflows/integration.yml` runs them in CI on Android 12 and 15.
+- End-to-end tests: cave mode across the lock screen with UI Automator, and cloud sync from the
+  manager through S3 to the app and back, against Garage (`tools/garage-test-server.sh`) in CI.
+- Test results on pull requests: failures as annotations, a results table in each run's summary,
+  and the HTML reports of `main` and each pull request on GitHub Pages, linked from a comment.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

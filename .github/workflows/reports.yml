@@ -1,0 +1,64 @@
+# Publishes HTML test reports to GitHub Pages: https://mobiuscraftflip.github.io/Caving-App/
+#   main/          the latest runs on main
+#   pr/<number>/   the latest runs of each open pull request, linked from a comment on it
+# Runs after "Tests" or "Integration tests" finishes, with this repository's permissions but
+# without running the pull request's code: it only copies the runs' report artifacts onto the
+# gh-pages branch (.github/scripts/test-reports.sh). Pull requests from forks aren't published.
+name: Test reports
+
+on:
+  workflow_run:
+    workflows: [Tests, Integration tests]
+    types: [completed]
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_run'
+    runs-on: ubuntu-latest
+    steps:
+      # The default branch's script, never the pull request's.
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - name: Publish the reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: .github/scripts/test-reports.sh publish
+
+  remove:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      # pull_request_target checks out the base branch, not the pull request.
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - name: Remove the closed pull request's reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: .github/scripts/test-reports.sh remove ${{ github.event.pull_request.number }}
