@@ -14,6 +14,14 @@ updates:
     groups:
       gradle-minor-and-patch:
         update-types: [minor, patch]
+    # kotlin-codeql-begin
+    # CodeQL can't analyse Kotlin 2.4.30 or later yet, so code scanning fails with it. The
+    # "Kotlin and CodeQL" workflow (kotlin-codeql.yml) checks weekly and opens a pull request
+    # removing this rule once CodeQL can, after which Dependabot proposes the update again.
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin*"
+        versions: [">= 2.4.30"]
+    # kotlin-codeql-end
 
   # Caving Manager's Rust crates (management_app/Cargo.toml and Cargo.lock).
   - package-ecosystem: cargo
