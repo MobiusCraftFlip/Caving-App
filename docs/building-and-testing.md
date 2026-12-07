@@ -263,13 +263,12 @@ cave; pull-through safety pages attach to the following cave.
 ## Continuous integration (GitHub Actions)
 
 [.github/workflows/test.yml](../.github/workflows/test.yml) runs on every push to `main`, every
-pull request, and by hand from the Actions tab. It has two jobs, each on `ubuntu-latest` and
-`windows-latest`:
+pull request, and by hand from the Actions tab. It has two jobs:
 
-| Job | Does |
-|---|---|
-| Android unit tests | JDK 17 and the runner's Android SDK, then `gradlew testDebugUnitTest`. The HTML test report is uploaded when a test fails. |
-| Manager unit tests | Qt 6.8 with QtPdf (installed by `install-qt-action`, MSVC build on Windows) and stable Rust, then `cargo test --locked` in `management_app/` |
+| Job | Runs on | Does |
+|---|---|---|
+| Android unit tests | `ubuntu-latest` (they run on the JVM, so one OS is enough) | JDK 17 and the runner's Android SDK, then `gradlew testDebugUnitTest`. The HTML test report is uploaded when a test fails. |
+| Manager unit tests | `ubuntu-latest` and `windows-latest` | Qt 6.8 with QtPdf (installed by `install-qt-action`, MSVC build on Windows) and stable Rust, then `cargo test --locked` in `management_app/` |
 
 Gradle, Cargo and Qt downloads are cached between runs. The ignored tests, which need a phone or
 an S3 server, don't run.

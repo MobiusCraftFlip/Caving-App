@@ -87,7 +87,7 @@ Optional, at run time: adb (the manager can download it), Python 3 with PyMuPDF 
 
 GitHub Actions runs, for every push to `main` and every pull request:
 
-- the Android unit tests and the manager's `cargo test` on Linux and Windows
+- the Android unit tests on Linux, and the manager's `cargo test` on Linux and Windows
   ([test.yml](.github/workflows/test.yml))
 - integration tests on an Android emulator: the app driven through its UI, and the manager and
   the app working on the same library ([integration.yml](.github/workflows/integration.yml)).
