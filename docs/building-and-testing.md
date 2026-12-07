@@ -307,9 +307,17 @@ an S3 server, don't run.
 starts an emulator on `ubuntu-latest` with KVM (`android-emulator-runner`), on Android 12 (API 31)
 and Android 15 (API 35), and runs `tools/integration-tests.sh`.
 
-**HTML test reports.** Both workflows upload their HTML reports as artifacts on every run (on the
-run's page, under *Artifacts*). When a run on `main` finishes,
-[.github/workflows/reports.yml](../.github/workflows/reports.yml) publishes the newest reports
-of both to GitHub Pages: <https://mobiuscraftflip.github.io/Caving-App/>. Locally, they're in
+**Test results on pull requests.** Failing tests show as annotations on the pull request (and on
+the run), and each run's summary has a table of results (`mikepenz/action-junit-report`, in
+annotation-only mode so it works with Dependabot's read-only token too).
+
+**HTML test reports.** Both workflows upload their HTML reports as artifacts on every run. When
+a run finishes, [.github/workflows/reports.yml](../.github/workflows/reports.yml) copies them
+to the `gh-pages` branch, which GitHub Pages serves at <https://mobiuscraftflip.github.io/Caving-App/>:
+`main/` for the latest runs on `main`, and `pr/<number>/` for each open pull request, linked from
+a comment on it that's updated after every run. A pull request's folder is removed when it
+closes. The workflow runs with the repository's permissions but only copies report artifacts
+(with the default branch's `.github/scripts/test-reports.sh`), and pull requests from forks
+aren't published, since their HTML would run on the site. Locally, they're in
 `app/build/reports/androidTests/connected/debug/index.html` (instrumented) and
 `app/build/reports/tests/testDebugUnitTest/index.html` (unit tests).

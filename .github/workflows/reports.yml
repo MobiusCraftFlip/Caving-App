@@ -1,78 +1,64 @@
-# Publishes the latest HTML test reports from main to GitHub Pages, so they open in a browser:
-# https://mobiuscraftflip.github.io/Caving-App/
-# Runs when "Tests" or "Integration tests" finishes on main, and collects the newest reports of
-# both. (Pull requests' reports are artifacts on their own runs.)
+# Publishes HTML test reports to GitHub Pages: https://mobiuscraftflip.github.io/Caving-App/
+#   main/          the latest runs on main
+#   pr/<number>/   the latest runs of each open pull request, linked from a comment on it
+# Runs after "Tests" or "Integration tests" finishes, with this repository's permissions but
+# without running the pull request's code: it only copies the runs' report artifacts onto the
+# gh-pages branch (.github/scripts/test-reports.sh). Pull requests from forks aren't published.
 name: Test reports
 
 on:
   workflow_run:
     workflows: [Tests, Integration tests]
     types: [completed]
-    branches: [main]
-  workflow_dispatch:
+  pull_request_target:
+    types: [closed]
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
   actions: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: gh-pages
   cancel-in-progress: false
 
 jobs:
   publish:
+    if: github.event_name == 'workflow_run'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Collect the latest reports from main
+      # The default branch's script, never the pull request's.
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: site
+      - name: Publish the reports
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mkdir -p site
-          rows=""
-          for wf in test.yml integration.yml; do
-            run=$(gh run list -R "$REPO" --workflow "$wf" --branch main --status completed --limit 1 \
-              --json databaseId,conclusion,headSha,createdAt,url,workflowName --jq '.[0] // empty')
-            [ -n "$run" ] || continue
-            id=$(jq -r .databaseId <<<"$run")
-            gh run download "$id" -R "$REPO" -D "site/$id" || true
-            for dir in site/"$id"/*/; do
-              [ -d "$dir" ] || continue
-              name=$(basename "$dir")
-              index=$(cd "$dir" && find . -path '*androidTests/connected/debug/index.html' -o -path './index.html' | head -1)
-              [ -n "$index" ] || continue
-              rows+="<tr><td><a href=\"$id/$name/${index#./}\">$name</a></td>"
-              rows+="<td>$(jq -r .workflowName <<<"$run")</td><td>$(jq -r .conclusion <<<"$run")</td>"
-              rows+="<td><a href=\"$(jq -r .url <<<"$run")\">$(jq -r '.headSha[0:7]' <<<"$run")</a></td>"
-              rows+="<td>$(jq -r .createdAt <<<"$run")</td></tr>"
-            done
-          done
-          cat > site/index.html <<HTML
-          <!doctype html>
-          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>Caving app test reports</title>
-          <style>
-            body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fff; }
-            table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
-            @media (prefers-color-scheme: dark) { body { color: #ddd; background: #161616; } a { color: #8ab4f8; } td, th { border-color: #333; } }
-          </style></head><body>
-          <h1>Caving app test reports</h1>
-          <p>The latest HTML test reports from <code>main</code>. Manager tests have no HTML report; see their runs on
-          <a href="https://github.com/$REPO/actions">GitHub Actions</a>.</p>
-          <table><tr><th>Report</th><th>Workflow</th><th>Result</th><th>Commit</th><th>Run started</th></tr>
-          $rows
-          </table></body></html>
-          HTML
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: .github/scripts/test-reports.sh publish
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+  remove:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      # pull_request_target checks out the base branch, not the pull request.
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
+          ref: gh-pages
           path: site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      - name: Remove the closed pull request's reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: .github/scripts/test-reports.sh remove ${{ github.event.pull_request.number }}

@@ -120,6 +120,7 @@ The first version of the app and the manager.
   phone; `.github/workflows/integration.yml` runs them in CI on Android 12 and 15.
 - End-to-end tests: cave mode across the lock screen with UI Automator, and cloud sync from the
   manager through S3 to the app and back, against Garage (`tools/garage-test-server.sh`) in CI.
-- The latest HTML test reports from `main` are published to GitHub Pages.
+- Test results on pull requests: failures as annotations, a results table in each run's summary,
+  and the HTML reports of `main` and each pull request on GitHub Pages, linked from a comment.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

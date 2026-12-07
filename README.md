@@ -104,8 +104,9 @@ GitHub Actions runs, for every push to `main` and every pull request:
   Run them locally with `tools/integration-tests.sh` (or `.ps1`) and an emulator; see
   [docs/building-and-testing.md](docs/building-and-testing.md#integration-tests-on-an-emulator).
 
-The latest HTML test reports from `main` are published at
-<https://mobiuscraftflip.github.io/Caving-App/>.
+Failing tests are annotated on pull requests. The HTML test reports of `main` and of each open
+pull request are published at <https://mobiuscraftflip.github.io/Caving-App/>, and each pull
+request gets a comment linking to its own.
 
 ## Contributing
 
