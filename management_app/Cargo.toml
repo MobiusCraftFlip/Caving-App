@@ -24,7 +24,7 @@ ureq = "~3.5"
 sha1 = "0.11"
 roxmltree = "0.21"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
-zune-png = "0.4"
+zune-png = "0.5"
 sha2 = "0.11"
 hmac = "0.13"
 
