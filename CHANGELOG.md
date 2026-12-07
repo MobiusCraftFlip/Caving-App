@@ -108,8 +108,8 @@ The first version of the app and the manager.
   `~/.gradle/gradle.properties`) signs debug builds the same way on every machine.
 - Licensed under the GNU General Public License v3.0 or later. `LICENSES/` holds the licence
   text and the licences of the third-party software used.
-- A GitHub Actions workflow (`.github/workflows/test.yml`) runs the Android and manager unit
-  tests on Linux and Windows.
+- A GitHub Actions workflow (`.github/workflows/test.yml`) runs the Android unit tests on Linux
+  and the manager unit tests on Linux and Windows.
 - Integration tests on an Android emulator: instrumented tests drive the app's UI and check the
   library on disk, and the manager's emulator tests work on the same library as the app and check
   each other's changes. `tools/integration-tests.sh` (or `.ps1`) runs them, refusing to run on a
