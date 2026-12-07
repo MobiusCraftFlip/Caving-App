@@ -121,6 +121,6 @@ The first version of the app and the manager.
 - End-to-end tests: cave mode across the lock screen with UI Automator, and cloud sync from the
   manager through S3 to the app and back, against Garage (`tools/garage-test-server.sh`) in CI.
 - Test results on pull requests: failures as annotations, a results table in each run's summary,
-  and the HTML reports of `main` and each pull request on GitHub Pages, linked from a comment.
+  and the HTML reports of `main` and each pull request on a website, linked from a comment.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

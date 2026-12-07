@@ -315,11 +315,14 @@ annotation-only mode so it works with Dependabot's read-only token too).
 
 **HTML test reports.** Both workflows upload their HTML reports as artifacts on every run. When
 a run finishes, [.github/workflows/reports.yml](../.github/workflows/reports.yml) copies them
-to the `gh-pages` branch, which GitHub Pages serves at <https://mobiuscraftflip.github.io/Caving-App/>:
+into the S3 bucket `caving-reports` on the project's Garage server, which serves it as a website
+at <https://caving-reports.k3s.scoutdev.org/>:
 `main/` for the latest runs on `main`, and `pr/<number>/` for each open pull request, linked from
 a comment on it that's updated after every run. A closed pull request's folder is removed at the
 next publish or by the workflow's daily run. (It doesn't use `pull_request_target`, which GitHub
-restricts on public repositories.) The workflow runs with the repository's permissions but only copies report artifacts
+restricts on public repositories.) It writes with a Garage key that may only touch that bucket,
+kept in the repository's Actions secrets `REPORTS_S3_ACCESS_KEY_ID` and
+`REPORTS_S3_SECRET_ACCESS_KEY`. The workflow runs with the repository's permissions but only copies report artifacts
 (with the default branch's `.github/scripts/test-reports.sh`), and pull requests from forks
 aren't published, since their HTML would run on the site. Locally, they're in
 `app/build/reports/androidTests/connected/debug/index.html` (instrumented) and
