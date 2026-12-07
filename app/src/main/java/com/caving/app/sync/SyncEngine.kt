@@ -292,7 +292,7 @@ class SyncEngine(
      */
     private fun sameContent(f: File, r: RemoteFile): Boolean {
         if (f.length() != r.size || !Regex("[0-9a-fA-F]{32}").matches(r.etag)) return false
-        val md = MessageDigest.getInstance("MD5") // matches S3's ETag; not used for security
+        val md = MessageDigest.getInstance("MD5")
         f.inputStream().use { inp ->
             val buf = ByteArray(64 * 1024)
             while (true) {
