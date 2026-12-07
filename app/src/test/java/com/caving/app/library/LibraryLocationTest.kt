@@ -3,6 +3,7 @@ package com.caving.app.library
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -42,6 +43,49 @@ class LibraryLocationTest {
             assertFalse("new library already has files", LibraryLocation.moveIfNeeded(old, new))
             assertTrue(File(old, "a.md").exists())
             assertFalse(File(new, "a.md").exists())
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fallsBackToPrivateStorageWhenTheSharedFolderIsNotWritable() {
+        val base = tempDir()
+        try {
+            val private = File(base, "private/library").apply { mkdirs() }
+            File(private, "a.md").writeText("kept")
+            val shared = File(base, "shared").apply { mkdirs() }
+            val external = File(shared, "library")
+            // Java can't make a folder read-only on Windows, and root can write anyway.
+            assumeTrue("can't make a read-only folder here", shared.setWritable(false) && !shared.canWrite())
+
+            assertEquals(private, LibraryLocation.choose(private, external))
+            assertEquals("kept", File(private, "a.md").readText())
+        } finally {
+            File(base, "shared").setWritable(true)
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun usesPrivateStorageWhenThereIsNoSharedStorage() {
+        val base = tempDir()
+        try {
+            val private = File(base, "private/library")
+            assertEquals(private, LibraryLocation.choose(private, null))
+        } finally {
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun usesTheSharedFolderWhenWritable() {
+        val base = tempDir()
+        try {
+            val private = File(base, "private/library")
+            val external = File(base, "shared/library")
+            assertEquals(external, LibraryLocation.choose(private, external))
+            assertTrue(external.isDirectory)
         } finally {
             base.deleteRecursively()
         }
