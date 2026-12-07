@@ -3,6 +3,7 @@ package com.caving.app.library
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -55,14 +56,24 @@ class LibraryLocationTest {
             File(private, "a.md").writeText("kept")
             val shared = File(base, "shared").apply { mkdirs() }
             val external = File(shared, "library")
-            assertTrue(shared.setWritable(false))
-            if (shared.canWrite()) return // running as root: permissions can't be tested
+            // Java can't make a folder read-only on Windows, and root can write anyway.
+            assumeTrue("can't make a read-only folder here", shared.setWritable(false) && !shared.canWrite())
 
             assertEquals(private, LibraryLocation.choose(private, external))
             assertEquals("kept", File(private, "a.md").readText())
-            assertEquals("no shared storage at all", private, LibraryLocation.choose(private, null))
         } finally {
             File(base, "shared").setWritable(true)
+            base.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun usesPrivateStorageWhenThereIsNoSharedStorage() {
+        val base = tempDir()
+        try {
+            val private = File(base, "private/library")
+            assertEquals(private, LibraryLocation.choose(private, null))
+        } finally {
             base.deleteRecursively()
         }
     }
