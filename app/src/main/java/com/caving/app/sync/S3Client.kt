@@ -117,6 +117,8 @@ class S3Client(private val cfg: CloudConfig) {
         val headers = listOf("host" to host, "x-amz-content-sha256" to payloadHash, "x-amz-date" to date)
         val auth = authorization(cfg.accessKey, cfg.secretKey, region, method, path, query, headers, payloadHash, date)
         val qs = canonicalQuery(query)
+        // No certificate pinning: the server is whichever one the user sets up, so there's no
+        // certificate to pin. HTTPS endpoints get the system's normal certificate checks.
         val conn = URL(if (qs.isEmpty()) "$base$path" else "$base$path?$qs").openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 15_000

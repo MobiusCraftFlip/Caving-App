@@ -285,6 +285,11 @@ class SyncEngine(
             .map { it.relativeTo(root).invariantSeparatorsPath }
             .toSet()
 
+    /**
+     * True if [f] has the same content as the cloud file [r]. S3 gives a plain upload's ETag as the
+     * MD5 of its content, so MD5 is the only algorithm that can be compared with it. It's not used
+     * for security: a wrong match only means a file isn't copied again.
+     */
     private fun sameContent(f: File, r: RemoteFile): Boolean {
         if (f.length() != r.size || !Regex("[0-9a-fA-F]{32}").matches(r.etag)) return false
         val md = MessageDigest.getInstance("MD5")
