@@ -2,7 +2,7 @@
 
 ## Android app
 
-**Needs:** the Android SDK (platform 36 and build-tools) and a JDK 17–25. Android Studio
+**Needs:** the Android SDK (platform 37 and build-tools) and a JDK 17–25. Android Studio
 installs both: its bundled JDK is the `jbr` folder in its install folder. Gradle finds the SDK
 from `sdk.dir` in `local.properties` (Android Studio writes it; it's gitignored), else from
 `ANDROID_HOME`. Android Studio's default SDK folder is `%LOCALAPPDATA%\Android\Sdk` on Windows,
