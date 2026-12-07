@@ -198,7 +198,8 @@ fn unpack(data: &[u8], dest: &Path) -> Result<()> {
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| format!("Bad archive: {e}"))?;
         let Some(rel) = f.enclosed_name() else {
-            return Err(format!("Archive entry escapes the target folder: {}", f.name()));
+            let name = f.name().map(|n| n.into_owned()).unwrap_or_else(|_| "(unreadable name)".into());
+            return Err(format!("Archive entry escapes the target folder: {name}"));
         };
         let out = dest.join(rel);
         if f.is_dir() {
