@@ -88,7 +88,10 @@ class LibraryUiTest {
         compose.clickLabel("Rename")
         compose.onNode(hasSetTextAction()).performTextReplacement("Plan.png")
         compose.clickLabel("Rename")
-        compose.waitFor("the renamed file") { file("$CAVE/Plan.png").exists() }
+        // The app renames the document, then its sidecar and mark: wait for all of it.
+        compose.waitFor("the rename to finish") {
+            file("$CAVE/Plan.png").exists() && file("$CAVE/Plan.toml").exists() && types(CAVE).contains("survey\tPlan.png")
+        }
 
         assertFalse(file(SURVEY).exists())
         assertTrue(types(CAVE).contains("survey\tPlan.png"))
@@ -129,7 +132,11 @@ class LibraryUiTest {
             compose.waitForText(path)
         }
         compose.clickLabel("Move here")
-        compose.waitFor("the moved survey") { file("$CAVE/Old/Example Pot survey.png").exists() }
+        // The app moves the document, then its sidecar and mark: wait for all of it.
+        compose.waitFor("the move to finish") {
+            file("$CAVE/Old/Example Pot survey.png").exists() && file("$CAVE/Old/Example Pot survey.toml").exists() &&
+                types("$CAVE/Old").contains("survey\tExample Pot survey.png")
+        }
 
         assertFalse(file(SURVEY).exists())
         assertTrue(types("$CAVE/Old").contains("survey\tExample Pot survey.png"))
@@ -145,7 +152,9 @@ class LibraryUiTest {
         compose.clickLabel("Delete")
         compose.waitForText("This cannot be undone.")
         compose.clickLabel("Delete")
-        compose.waitFor("the survey to be deleted") { !file(SURVEY).exists() }
+        compose.waitFor("the survey, its sidecar and its mark to be deleted") {
+            !file(SURVEY).exists() && !file(SIDECAR).exists() && !types(CAVE).contains("Example Pot survey.png")
+        }
         assertFalse(file(SIDECAR).exists())
         assertFalse(types(CAVE).contains("Example Pot survey.png"))
     }
