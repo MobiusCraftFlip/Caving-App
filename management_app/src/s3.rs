@@ -88,11 +88,16 @@ impl Client {
         if bucket.is_empty() || bucket.contains('/') {
             return Err("Invalid bucket name".into());
         }
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(std::time::Duration::from_secs(15))
-            .timeout_read(std::time::Duration::from_secs(120))
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(std::time::Duration::from_secs(15)))
+            .timeout_recv_response(Some(std::time::Duration::from_secs(120)))
+            // No limit on the body: ureq's body timeout is for the whole transfer, and survey
+            // scans can take minutes on a slow connection.
             .user_agent("caving-manager")
-            .build();
+            // S3 explains errors in an XML body, which status_error reads.
+            .http_status_as_error(false)
+            .build()
+            .into();
         let mut cfg = cfg.clone();
         cfg.bucket = bucket.to_string();
         if cfg.region.trim().is_empty() {
@@ -110,7 +115,7 @@ impl Client {
         query: &[(&str, &str)],
         headers: &[(&str, String)],
         body: Body,
-    ) -> Result<ureq::Response> {
+    ) -> Result<Response> {
         let path = format!("/{}/{}", uri_encode(&self.cfg.bucket, false), uri_encode(key, false));
         let path = if key.is_empty() { format!("/{}", uri_encode(&self.cfg.bucket, false)) } else { path };
         let payload_hash = match &body {
@@ -127,29 +132,34 @@ impl Client {
 
         let qs = canonical_query(query);
         let url = if qs.is_empty() { format!("{}{path}", self.base) } else { format!("{}{path}?{qs}", self.base) };
-        let mut req = self.agent.request(method, &url);
+        let mut req = ureq::http::Request::builder().method(method).uri(&url);
         for (k, v) in &all {
             if k != "host" {
-                req = req.set(k, v);
+                req = req.header(k.as_str(), v.as_str());
             }
         }
-        req = req.set("authorization", &auth);
+        req = req.header("authorization", auth.as_str());
         let result = match body {
             Body::Empty => {
-                if method == "PUT" || method == "POST" {
-                    req.set("content-length", "0").send_bytes(&[])
-                } else {
-                    req.call()
-                }
+                let req = if method == "PUT" || method == "POST" { req.header("content-length", "0") } else { req };
+                req.body(()).map_err(|e| e.to_string()).and_then(|r| self.run(r))
             }
-            Body::Bytes(b) => req.send_bytes(&b),
-            Body::File(f, len) => req.set("content-length", &len.to_string()).send(f),
-        };
-        match result {
-            Ok(r) => Ok(r),
-            Err(ureq::Error::Status(code, r)) => Err(status_error(code, r)),
-            Err(e) => Err(format!("Couldn't reach {}: {e}", self.base)),
+            Body::Bytes(b) => req.body(b).map_err(|e| e.to_string()).and_then(|r| self.run(r)),
+            Body::File(f, len) => req
+                .header("content-length", len.to_string())
+                .body(ureq::SendBody::from_owned_reader(f))
+                .map_err(|e| e.to_string())
+                .and_then(|r| self.run(r)),
+        }?;
+        let code = result.status().as_u16();
+        if code >= 400 {
+            return Err(status_error(code, result));
         }
+        Ok(result)
+    }
+
+    fn run(&self, req: ureq::http::Request<impl ureq::AsSendBody>) -> Result<Response> {
+        self.agent.run(req).map_err(|e| format!("Couldn't reach {}: {e}", self.base))
     }
 
     /// Lists objects whose keys start with `prefix`. With `delimiter` ("/"), keys below the next
@@ -165,7 +175,7 @@ impl Client {
             if !token.is_empty() {
                 q.push(("continuation-token", &token));
             }
-            let text = self.send("GET", "", &q, &[], Body::Empty)?.into_string().map_err(|e| e.to_string())?;
+            let text = text(self.send("GET", "", &q, &[], Body::Empty)?)?;
             let next = parse_listing(&text, &mut out)?;
             match next {
                 Some(t) => token = t,
@@ -177,7 +187,7 @@ impl Client {
     /// The object's text, or None if there's no such object.
     pub fn get_text(&self, key: &str) -> Result<Option<String>> {
         match self.send("GET", key, &[], &[], Body::Empty) {
-            Ok(r) => r.into_string().map(Some).map_err(|e| e.to_string()),
+            Ok(r) => text(r).map(Some),
             Err(e) if is_not_found(&e) => Ok(None),
             Err(e) => Err(e),
         }
@@ -189,7 +199,7 @@ impl Client {
         let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let tmp = dest.with_file_name(format!(".{name}.part"));
         let mut f = std::fs::File::create(&tmp).map_err(|e| format!("Couldn't create {}: {e}", tmp.display()))?;
-        std::io::copy(&mut r.into_reader(), &mut f).map_err(|e| format!("Download of {key} failed: {e}"))?;
+        std::io::copy(&mut r.into_body().into_reader(), &mut f).map_err(|e| format!("Download of {key} failed: {e}"))?;
         drop(f);
         std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
     }
@@ -198,8 +208,8 @@ impl Client {
     pub fn head(&self, key: &str) -> Result<Option<(u64, String)>> {
         match self.send("HEAD", key, &[], &[], Body::Empty) {
             Ok(r) => {
-                let size = r.header("content-length").and_then(|s| s.parse().ok()).unwrap_or(0);
-                Ok(Some((size, r.header("etag").unwrap_or_default().trim_matches('"').to_string())))
+                let size = header(&r, "content-length").parse().unwrap_or(0);
+                Ok(Some((size, header(&r, "etag").trim_matches('"').to_string())))
             }
             Err(e) if is_not_found(&e) => Ok(None),
             Err(e) => Err(e),
@@ -209,7 +219,7 @@ impl Client {
     /// Uploads bytes. Returns the new ETag.
     pub fn put_bytes(&self, key: &str, data: Vec<u8>) -> Result<String> {
         let r = self.send("PUT", key, &[], &[], if data.is_empty() { Body::Empty } else { Body::Bytes(data) })?;
-        Ok(r.header("etag").unwrap_or_default().trim_matches('"').to_string())
+        Ok(header(&r, "etag").trim_matches('"').to_string())
     }
 
     /// Uploads a file. Returns the new ETag.
@@ -220,7 +230,7 @@ impl Client {
             return self.put_bytes(key, Vec::new());
         }
         let r = self.send("PUT", key, &[], &[], Body::File(Box::new(f), len))?;
-        Ok(r.header("etag").unwrap_or_default().trim_matches('"').to_string())
+        Ok(header(&r, "etag").trim_matches('"').to_string())
     }
 
     /// Copies an object within the bucket.
@@ -228,7 +238,7 @@ impl Client {
         let source = format!("/{}/{}", uri_encode(&self.cfg.bucket, false), uri_encode(from, false));
         let r = self.send("PUT", to, &[], &[("x-amz-copy-source", source)], Body::Empty)?;
         // A copy can fail after the 200 has been sent; the body then holds an <Error>.
-        let text = r.into_string().unwrap_or_default();
+        let text = text(r).unwrap_or_default();
         if text.contains("<Error>") {
             return Err(error_message(&text).unwrap_or_else(|| format!("Copying {from} failed")));
         }
@@ -254,8 +264,21 @@ fn is_not_found(e: &str) -> bool {
     e.starts_with("404") || e.contains("NoSuchKey")
 }
 
-fn status_error(code: u16, r: ureq::Response) -> String {
-    let text = r.into_string().unwrap_or_default();
+/// A response from the server.
+type Response = ureq::http::Response<ureq::Body>;
+
+/// The response's body as text (S3's XML listings and errors, small files).
+fn text(mut r: Response) -> Result<String> {
+    r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())
+}
+
+/// A response header, or "" if it's missing.
+fn header(r: &Response, name: &str) -> String {
+    r.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string()
+}
+
+fn status_error(code: u16, r: Response) -> String {
+    let text = text(r).unwrap_or_default();
     let msg = error_message(&text).unwrap_or_default();
     let hint = match code {
         403 if text.contains("SignatureDoesNotMatch") => " (check the secret key, and the region)",
@@ -505,5 +528,37 @@ mod tests {
             error_message("<Error><Code>NoSuchBucket</Code><Message>The bucket does not exist</Message></Error>").as_deref(),
             Some("NoSuchBucket: The bucket does not exist")
         );
+    }
+
+    /// Against a real server (as `cloud_round_trip` in cloud.rs): each kind of object request,
+    /// and the errors people hit when setting up, which must say what to check.
+    #[test]
+    #[ignore]
+    fn real_server_requests_and_errors() {
+        let cfg: Config = serde_json::from_str(&std::env::var("CAVING_S3_TEST").expect("CAVING_S3_TEST")).unwrap();
+        let c = Client::new(&cfg).unwrap();
+        let key = "caving-manager-test/s3-test.bin";
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let etag = c.put_bytes(key, data.clone()).unwrap();
+        assert_eq!(c.head(key).unwrap(), Some((data.len() as u64, etag.clone())));
+        let local = std::env::temp_dir().join(format!("caving_s3_test_{}", std::process::id()));
+        std::fs::write(&local, &data).unwrap();
+        assert_eq!(c.put_file(key, &local).unwrap(), etag, "same content, same ETag");
+        c.get_to_file(key, &local).unwrap();
+        assert_eq!(std::fs::read(&local).unwrap(), data);
+        let _ = std::fs::remove_file(&local);
+        assert!(c.get_text("caving-manager-test/missing.md").unwrap().is_none());
+        assert_eq!(c.head("caving-manager-test/missing.md").unwrap(), None);
+        c.delete(key).unwrap();
+        assert_eq!(c.head(key).unwrap(), None);
+
+        let wrong_secret = Client::new(&Config { secret_key: "wrong".into(), ..cfg.clone() }).unwrap();
+        let e = wrong_secret.list("", None).unwrap_err();
+        assert!(e.starts_with("403") && e.contains("check the"), "{e}");
+        let no_bucket = Client::new(&Config { bucket: "caving-no-such-bucket".into(), ..cfg.clone() }).unwrap();
+        let e = no_bucket.list("", None).unwrap_err();
+        assert!(e.starts_with("403") || e.starts_with("404"), "{e}");
+        let no_server = Client::new(&Config { endpoint: "http://127.0.0.1:9".into(), ..cfg }).unwrap();
+        assert!(no_server.list("", None).unwrap_err().starts_with("Couldn't reach"));
     }
 }

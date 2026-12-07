@@ -98,11 +98,14 @@ pub fn parse_index(xml: &str, host: &str) -> Result<Release> {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(std::time::Duration::from_secs(20))
-        .timeout_read(std::time::Duration::from_secs(60))
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
+        // The whole download (platform-tools is about 10 MB), not each read.
+        .timeout_recv_body(Some(std::time::Duration::from_secs(600)))
         .user_agent(concat!("caving-manager/", env!("CARGO_PKG_VERSION")))
         .build()
+        .into()
 }
 
 /// Looks up the newest stable release for this OS.
@@ -111,7 +114,10 @@ pub fn latest_release() -> Result<Release> {
         .get(&format!("{REPO}{INDEX}"))
         .call()
         .map_err(|e| format!("Couldn't reach Google's SDK repository: {e}"))?
-        .into_string()
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024 * 1024)
+        .read_to_string()
         .map_err(|e| format!("Couldn't download Google's SDK index: {e}"))?;
     parse_index(&xml, host_os())
 }
@@ -125,7 +131,7 @@ pub fn install(rel: &Release, log: &dyn Fn(String)) -> Result<PathBuf> {
     let url = if rel.url.contains("://") { rel.url.clone() } else { format!("{REPO}{}", rel.url) };
     log(format!("Downloading {url} ({:.1} MB)", rel.size as f64 / 1_048_576.0));
     let resp = agent().get(&url).call().map_err(|e| format!("Download failed: {e}"))?;
-    let mut reader = resp.into_reader().take(rel.size + 1);
+    let mut reader = resp.into_body().into_reader().take(rel.size + 1);
     let mut data = Vec::with_capacity(rel.size as usize);
     let mut buf = [0u8; 64 * 1024];
     let mut next_report = 25;
