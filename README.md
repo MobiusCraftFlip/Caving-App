@@ -65,7 +65,7 @@ are in [docs/building-and-testing.md](docs/building-and-testing.md).
 
 ### Android app
 
-Needs the Android SDK (platform 36) and a JDK 17–25; Android Studio provides both. Gradle finds
+Needs the Android SDK (platform 37) and a JDK 17–25; Android Studio provides both. Gradle finds
 the SDK from `local.properties` (Android Studio writes it) or `ANDROID_HOME`.
 
 ```sh
