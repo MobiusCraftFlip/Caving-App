@@ -3,6 +3,9 @@
 #   1. the app's instrumented tests (app/src/androidTest): UI, storage and settings
 #   2. the manager ↔ app tests (management_app/src/emulator_tests.rs), which drive the manager's
 #      adb code and the app's own code against the same library
+#   3. with CAVING_S3_TEST set, the cloud tests against that S3 server: the manager's and the
+#      app's, and manager → S3 → app → S3 → manager end to end. For a throwaway server:
+#        export CAVING_S3_TEST="$(tools/garage-test-server.sh start)"
 #
 # Start an emulator first (Android Studio's Device Manager, or `emulator -avd <name>`).
 # The emulator is picked from ANDROID_SERIAL, or the only emulator-* in `adb devices`.
@@ -39,6 +42,8 @@ case "$serial" in
 esac
 export ANDROID_SERIAL="$serial"   # Gradle's connected tests honour it, so only this device is used
 adb() { command "$adb_bin" -s "$serial" "$@"; }
+# CaveModeTest sets a PIN and removes it itself; make sure, even if the test process crashed.
+trap 'adb shell locksettings clear --old 1234 >/dev/null 2>&1 || true' EXIT
 
 echo "== Testing on $serial (Android $(adb shell getprop ro.build.version.release | tr -d '\r'))"
 adb wait-for-device
@@ -57,7 +62,14 @@ echo "== Manager and app together"
 adb shell am start -W -n com.caving.app/.MainActivity >/dev/null
 sleep 2
 adb shell am force-stop com.caving.app
-cd management_app
-CAVING_TEST_SERIAL="$serial" cargo test --locked emulator_ -- --ignored --test-threads=1
+(cd management_app && CAVING_TEST_SERIAL="$serial" cargo test --locked emulator_ -- --ignored --test-threads=1)
+
+if [ -n "${CAVING_S3_TEST:-}" ]; then
+    echo "== Cloud: manager and app against the S3 server"
+    (cd management_app && cargo test --locked -- --ignored --test-threads=1 cloud_round_trip real_server_requests_and_errors)
+    ./gradlew --no-daemon testDebugUnitTest --tests 'com.caving.app.sync.SyncTest' --rerun
+else
+    echo "== Cloud tests skipped: set CAVING_S3_TEST (see tools/garage-test-server.sh)"
+fi
 
 echo "== All integration tests passed"

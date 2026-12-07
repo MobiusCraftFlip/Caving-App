@@ -36,11 +36,12 @@ jobs:
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      # Every run, so the latest report on main can be published (reports.yml).
       - name: Upload test reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-test-reports
+          name: android-unit-tests
           path: app/build/reports/tests/testDebugUnitTest/
 
   manager:

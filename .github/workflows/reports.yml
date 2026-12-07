@@ -1,0 +1,78 @@
+# Publishes the latest HTML test reports from main to GitHub Pages, so they open in a browser:
+# https://mobiuscraftflip.github.io/Caving-App/
+# Runs when "Tests" or "Integration tests" finishes on main, and collects the newest reports of
+# both. (Pull requests' reports are artifacts on their own runs.)
+name: Test reports
+
+on:
+  workflow_run:
+    workflows: [Tests, Integration tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Collect the latest reports from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          rows=""
+          for wf in test.yml integration.yml; do
+            run=$(gh run list -R "$REPO" --workflow "$wf" --branch main --status completed --limit 1 \
+              --json databaseId,conclusion,headSha,createdAt,url,workflowName --jq '.[0] // empty')
+            [ -n "$run" ] || continue
+            id=$(jq -r .databaseId <<<"$run")
+            gh run download "$id" -R "$REPO" -D "site/$id" || true
+            for dir in site/"$id"/*/; do
+              [ -d "$dir" ] || continue
+              name=$(basename "$dir")
+              index=$(cd "$dir" && find . -path '*androidTests/connected/debug/index.html' -o -path './index.html' | head -1)
+              [ -n "$index" ] || continue
+              rows+="<tr><td><a href=\"$id/$name/${index#./}\">$name</a></td>"
+              rows+="<td>$(jq -r .workflowName <<<"$run")</td><td>$(jq -r .conclusion <<<"$run")</td>"
+              rows+="<td><a href=\"$(jq -r .url <<<"$run")\">$(jq -r '.headSha[0:7]' <<<"$run")</a></td>"
+              rows+="<td>$(jq -r .createdAt <<<"$run")</td></tr>"
+            done
+          done
+          cat > site/index.html <<HTML
+          <!doctype html>
+          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>Caving app test reports</title>
+          <style>
+            body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fff; }
+            table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
+            @media (prefers-color-scheme: dark) { body { color: #ddd; background: #161616; } a { color: #8ab4f8; } td, th { border-color: #333; } }
+          </style></head><body>
+          <h1>Caving app test reports</h1>
+          <p>The latest HTML test reports from <code>main</code>. Manager tests have no HTML report; see their runs on
+          <a href="https://github.com/$REPO/actions">GitHub Actions</a>.</p>
+          <table><tr><th>Report</th><th>Workflow</th><th>Result</th><th>Commit</th><th>Run started</th></tr>
+          $rows
+          </table></body></html>
+          HTML
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

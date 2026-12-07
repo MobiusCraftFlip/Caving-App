@@ -2,6 +2,8 @@
 # same for Linux and macOS):
 #   1. the app's instrumented tests (app/src/androidTest): UI, storage and settings
 #   2. the manager <-> app tests (management_app/src/emulator_tests.rs)
+#   3. with CAVING_S3_TEST set, the cloud tests against that S3 server (the manager's, the app's,
+#      and end to end); tools/garage-test-server.sh starts a throwaway one (needs Docker and bash)
 #
 # Start an emulator first (Android Studio's Device Manager). The emulator is picked from
 # ANDROID_SERIAL, or the only emulator-* in `adb devices`.
@@ -49,9 +51,23 @@ Write-Host "== Manager and app together"
 Dev shell am start -W -n com.caving.app/.MainActivity | Out-Null
 Start-Sleep 2
 Dev shell am force-stop com.caving.app
-Set-Location management_app
-. .\qt-env.ps1
-$env:CAVING_TEST_SERIAL = $serial
-cargo test --locked emulator_ -- --ignored --test-threads=1; Check "Manager emulator tests"
+try {
+    Push-Location management_app
+    . .\qt-env.ps1
+    $env:CAVING_TEST_SERIAL = $serial
+    cargo test --locked emulator_ -- --ignored --test-threads=1; Check "Manager emulator tests"
+    if ($env:CAVING_S3_TEST) {
+        Write-Host "== Cloud: manager and app against the S3 server"
+        cargo test --locked -- --ignored --test-threads=1 cloud_round_trip real_server_requests_and_errors; Check "Manager cloud tests"
+        Pop-Location
+        .\gradlew.bat --no-daemon testDebugUnitTest --tests "com.caving.app.sync.SyncTest" --rerun; Check "App cloud tests"
+    } else {
+        Pop-Location
+        Write-Host "== Cloud tests skipped: set CAVING_S3_TEST (see tools/garage-test-server.sh)"
+    }
+} finally {
+    # CaveModeTest sets a PIN and removes it itself; make sure, even if the test process crashed.
+    Dev shell locksettings clear --old 1234 | Out-Null
+}
 
 Write-Host "== All integration tests passed"
