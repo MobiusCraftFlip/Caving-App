@@ -19,7 +19,7 @@ kamadak-exif = "0.6"
 zune-jpeg = "0.4"
 base64 = "0.23"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
-ureq = "2"
+ureq = "3"
 sha1 = "0.10"
 roxmltree = "0.20"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
