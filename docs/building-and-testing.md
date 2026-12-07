@@ -66,8 +66,8 @@ Without either, Gradle uses the machine's own debug key.
 
 ### Integration tests on an emulator
 
-These run the real app on an Android emulator. They **clear the app's library and uninstall the
-app**, so the scripts refuse to run on a phone (set `CAVING_TEST_ALLOW_PHONE=1` to override).
+These run the real app on an Android emulator. They **reinstall the app, clear its library and
+change device settings** (a PIN lock, aeroplane mode), so the scripts refuse to run on a phone (set `CAVING_TEST_ALLOW_PHONE=1` to override).
 Start an emulator (Android Studio's Device Manager, or `emulator -avd <name>`), then:
 
 ```sh
@@ -87,14 +87,41 @@ are made on the device (PNGs drawn on a bitmap, PDFs from `PdfDocument`), for a 
 | `LibraryUiTest` | through the real UI: browsing with document types, new folder, rename keeping the mark and sidecar, Mark as, Move (mark, sidecar and rewritten topo path), Delete, Markdown, PDF, a survey's topo marker opening the topo, the cave-mode checklist |
 | `NoteEditorTest` | autosave while typing, and saving when the editor is left before the autosave runs |
 | `StorageTest` | the library is in the app's shared folder, a private library moves across filesystems, cloud settings sent by the manager are imported and deleted |
+| `CaveModeTest` | cave mode with UI Automator, across the lock screen: entering it from the checklist, showing over a PIN-locked lock screen, getting back in from the notification after Home, exiting only after the PIN, the screen turning itself off 15 s after being woken (device admin), and an SMS queued in aeroplane mode sending when the signal comes back |
 | `ManagerInteropTest` | the app's half of the manager ↔ app test; skipped unless run by it |
+| `CloudSyncInteropTest` | the app's half of the end-to-end cloud test; skipped unless run by it |
 
 **Manager ↔ app** (`management_app/src/emulator_tests.rs`, `#[ignore]`d unless asked for). The
 manager's real `Adb` code uploads a cave folder, marks files, writes a sidecar with a topo, a
 route and a scale, moves the survey and renames a file. Then `ManagerInteropTest` checks, through
 the app's `LibraryRepository`, that the app sees all of it, and makes changes of its own (a
 folder, a note, a drawn route, a new mark, a move), which the manager then checks over adb. A
-second test round-trips awkward names, nested folders and a 3 MB file. To run these alone:
+second test round-trips awkward names, nested folders and a 3 MB file.
+
+**Cloud, end to end** (`emulator_cloud_sync_end_to_end`, with an S3 server). The manager fills
+the cloud library (a survey with its mark and sidecar, a topo, notes), then sends its settings
+to the phone as **Send to phone** does. `CloudSyncInteropTest` syncs through the library's
+sync button, checks the app has everything, then writes a note, marks a file, deletes one and
+draws a route, and syncs again; the manager then finds those changes in the bucket. The
+emulator reaches the server through `adb reverse`, at the same address as the computer.
+With `CAVING_S3_TEST` set, the scripts also run the manager's `cloud_round_trip` and
+`real_server_requests_and_errors` and the app's `SyncTest.realServer`.
+
+`tools/garage-test-server.sh` (Docker) starts a throwaway Garage, the same S3 server as the real
+cloud library, on 127.0.0.1:3900 and prints the settings; CI does the same:
+
+```sh
+export CAVING_S3_TEST="$(tools/garage-test-server.sh start)"
+tools/integration-tests.sh
+tools/garage-test-server.sh stop
+```
+
+`CaveModeTest` sets a PIN (1234), the device admin and aeroplane mode, and undoes them; the
+scripts clear the PIN again at the end in case the test process crashed. When a cave-mode step
+fails, a screenshot and the UI hierarchy are saved in `/data/local/tmp/caving-test-screens`
+on the emulator (`adb pull` it).
+
+To run the manager's emulator tests alone:
 
 ```sh
 ./gradlew installDebug installDebugAndroidTest   # then open the app once
@@ -111,9 +138,11 @@ editor directly.
 
 1. Import a PDF, image and `.md` file; turn aeroplane mode on; all open.
 2. Enter cave mode, lock, press power: the app appears without unlocking. Press Home, then tap
-   the notification on the lock screen: back in.
+   the notification on the lock screen: back in. (`CaveModeTest` covers this on an emulator;
+   phones' own lock-screen settings, e.g. Samsung's, still need a check by hand.)
 3. Queue an SMS in aeroplane mode, turn aeroplane mode off from the lock screen: the status goes
-   through searching → signal found, and the message sends.
+   through searching → signal found, and the message sends. (Covered on an emulator, whose
+   radio always accepts the message.)
 4. Zoom into a large survey scan: it sharpens about ¼ s after you stop moving.
 5. Exit asks for an unlock; the trip summary lists the trip notes.
 
@@ -276,5 +305,21 @@ an S3 server, don't run.
 [.github/workflows/integration.yml](../.github/workflows/integration.yml) runs the
 [integration tests](#integration-tests-on-an-emulator) on the same events: it builds everything,
 starts an emulator on `ubuntu-latest` with KVM (`android-emulator-runner`), on Android 12 (API 31)
-and Android 15 (API 35), and runs `tools/integration-tests.sh`. Test reports are uploaded when it
-fails.
+and Android 15 (API 35), and runs `tools/integration-tests.sh`. The booted emulator is saved
+as a snapshot and cached, so later runs resume it instead of cold-booting; runs don't save their
+changes back to it. Gradle's configuration cache is on (`gradle.properties`), for local builds too.
+
+**Test results on pull requests.** Failing tests show as annotations on the pull request (and on
+the run), and each run's summary has a table of results (`mikepenz/action-junit-report`, in
+annotation-only mode so it works with Dependabot's read-only token too).
+
+**HTML test reports.** Both workflows upload their HTML reports as artifacts on every run. When
+a run finishes, [.github/workflows/reports.yml](../.github/workflows/reports.yml) copies them
+to the `gh-pages` branch, which GitHub Pages serves at <https://mobiuscraftflip.github.io/Caving-App/>:
+`main/` for the latest runs on `main`, and `pr/<number>/` for each open pull request, linked from
+a comment on it that's updated after every run. A pull request's folder is removed when it
+closes. The workflow runs with the repository's permissions but only copies report artifacts
+(with the default branch's `.github/scripts/test-reports.sh`), and pull requests from forks
+aren't published, since their HTML would run on the site. Locally, they're in
+`app/build/reports/androidTests/connected/debug/index.html` (instrumented) and
+`app/build/reports/tests/testDebugUnitTest/index.html` (unit tests).

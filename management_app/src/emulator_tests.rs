@@ -15,6 +15,9 @@
 //!
 //! They refuse to run on anything but an emulator (`emulator-…` serial) unless
 //! `CAVING_TEST_ALLOW_PHONE=1`, because they write to the app's library.
+//!
+//! `emulator_cloud_sync_end_to_end` also needs an S3 server: set `CAVING_S3_TEST` (the JSON
+//! from `tools/garage-test-server.sh start`), or it's skipped.
 
 use crate::adb::{find_adb, Adb};
 use crate::library::Library;
@@ -41,11 +44,17 @@ fn serial() -> String {
 
 /// Runs one test method of ManagerInteropTest in the app and fails with its output if it fails.
 fn run_app_test(serial: &str, method: &str) {
+    run_instrumented(serial, "ManagerInteropTest", method, "interop");
+}
+
+/// Runs `class#method` from the app's instrumented tests, with the instrumentation argument
+/// `flag=1` (the tests that are only for this file skip themselves without it).
+fn run_instrumented(serial: &str, class: &str, method: &str, flag: &str) {
     // -r gives per-test status codes: 1 started, 0 passed, -2 failed, -3 ignored, -4 skipped
     // (assumption). A skipped test still ends "OK (1 test)", so check that it really passed.
     let out = Command::new(find_adb())
-        .args(["-s", serial, "shell", "am", "instrument", "-w", "-r", "-e", "interop", "1", "-e", "class"])
-        .arg(format!("com.caving.app.ManagerInteropTest#{method}"))
+        .args(["-s", serial, "shell", "am", "instrument", "-w", "-r", "-e", flag, "1", "-e", "class"])
+        .arg(format!("com.caving.app.{class}#{method}"))
         .arg(RUNNER)
         .output()
         .expect("couldn't run adb");
@@ -157,5 +166,65 @@ fn emulator_downloads_what_it_uploaded() {
     assert_eq!(std::fs::read_to_string(out.join("it's & ü.md")).unwrap(), "quotes, ampersands and accents\n");
 
     adb.delete("", dir).unwrap();
+    let _ = std::fs::remove_dir_all(local);
+}
+
+/// The whole cloud path, with a real S3 server: the manager fills the cloud library and sends
+/// its settings to the phone ("Send to phone"), the app syncs through its UI and sees all of it,
+/// changes things and syncs again, and the manager sees the app's changes in the cloud.
+#[test]
+#[ignore = "needs an emulator and an S3 server: see the module docs"]
+fn emulator_cloud_sync_end_to_end() {
+    let Ok(spec) = std::env::var("CAVING_S3_TEST") else {
+        eprintln!("CAVING_S3_TEST isn't set: skipping the cloud sync test");
+        return;
+    };
+    let serial = serial();
+    let adb = Adb::new(Some(serial.clone()));
+    let mut cfg: crate::s3::Config = serde_json::from_str(&spec).expect("CAVING_S3_TEST is the manager's JSON");
+    cfg.prefix = format!("caving-e2e-{}", std::process::id());
+    let cloud = crate::cloud::CloudLibrary::new(&cfg).unwrap();
+
+    // The emulator reaches the computer's server at the same address, through adb.
+    let port = cfg.endpoint.rsplit(':').next().and_then(|p| p.trim_end_matches('/').parse::<u16>().ok()).unwrap_or(80);
+    let reverse = |args: &[&str]| Command::new(find_adb()).args(["-s", &serial, "reverse"]).args(args).output();
+    assert!(reverse(&[&format!("tcp:{port}"), &format!("tcp:{port}")]).unwrap().status.success(), "adb reverse failed");
+
+    // 1. The manager fills the cloud library, then sends the settings to the phone.
+    let local = std::env::temp_dir().join(format!("caving_e2e_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&local);
+    let cave = local.join("Example Pot");
+    std::fs::create_dir_all(cave.join("Topos")).unwrap();
+    std::fs::write(cave.join("survey.png"), b"not really a png").unwrap();
+    std::fs::write(cave.join("Route guide.pdf"), b"not really a pdf").unwrap();
+    std::fs::write(cave.join("Old notes.md"), "# Old\n").unwrap();
+    std::fs::write(cave.join("Topos").join("Entrance Pitch.pdf"), b"not really a pdf").unwrap();
+    assert_eq!(cloud.upload(&[cave.clone()], "", &mut |_| {}).unwrap(), 1);
+    cloud.set_types("Example Pot", &["survey.png".into()], Some("survey")).unwrap();
+    cloud.set_types("Example Pot/Topos", &["Entrance Pitch.pdf".into()], Some("topo")).unwrap();
+    let mut side = Sidecar::new("survey.png");
+    side.topos.push(TopoMark { file: "Topos/Entrance Pitch.pdf".into(), label: "Entrance Pitch".into(), x: 0.25, y: 0.5, page: None });
+    side.routes.push(Route { name: "To the sump".into(), colour: "#1e88e5".into(), points: vec![[0.1, 0.1], [0.9, 0.2]], page: None });
+    cloud.write_text("Example Pot", "survey.toml", &sidecar::to_toml(&side).unwrap()).unwrap();
+    adb.write_app_file(crate::cloud::PHONE_SETTINGS, &serde_json::to_string_pretty(&cfg).unwrap()).unwrap();
+
+    // 2. The app syncs and sees it all, then changes things and syncs again.
+    run_instrumented(&serial, "CloudSyncInteropTest", "syncsTheManagersLibrary", "cloudsync");
+    run_instrumented(&serial, "CloudSyncInteropTest", "syncsTheAppsChanges", "cloudsync");
+
+    // 3. The manager sees the app's changes in the cloud.
+    let names: Vec<String> = cloud.list("Example Pot").unwrap().into_iter().map(|e| e.name).collect();
+    assert!(names.contains(&"Trip.md".to_string()), "{names:?}");
+    assert!(!names.contains(&"Old notes.md".to_string()), "the app's delete reached the cloud: {names:?}");
+    assert_eq!(cloud.read_text("Example Pot", "Trip.md").unwrap().as_deref(), Some(NOTE));
+    let mut types = cloud.read_types("Example Pot").unwrap();
+    types.sort();
+    assert_eq!(types, [("Route guide.pdf".to_string(), "route".to_string()), ("survey.png".to_string(), "survey".to_string())]);
+    let side = sidecar::parse(&cloud.read_text("Example Pot", "survey.toml").unwrap().expect("sidecar")).unwrap();
+    let routes: Vec<&str> = side.routes.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(routes, ["To the sump", "Drawn on phone"]);
+
+    let _ = cloud.remove("", "Example Pot");
+    let _ = reverse(&["--remove", &format!("tcp:{port}")]);
     let _ = std::fs::remove_dir_all(local);
 }
