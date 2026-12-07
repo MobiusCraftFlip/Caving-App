@@ -42,8 +42,15 @@ case "$serial" in
 esac
 export ANDROID_SERIAL="$serial"   # Gradle's connected tests honour it, so only this device is used
 adb() { command "$adb_bin" -s "$serial" "$@"; }
-# CaveModeTest sets a PIN and removes it itself; make sure, even if the test process crashed.
-trap 'adb shell locksettings clear --old 1234 >/dev/null 2>&1 || true' EXIT
+# At the end, even if a test failed: CaveModeTest's failure screenshots go into the reports folder
+# (uploaded by CI), and the PIN it sets is cleared in case the test process crashed.
+finish() {
+    mkdir -p app/build/reports/androidTests/caving-test-screens
+    adb pull /data/local/tmp/caving-test-screens/. app/build/reports/androidTests/caving-test-screens/ >/dev/null 2>&1 || true
+    adb shell locksettings clear --old 1234 >/dev/null 2>&1 || true
+}
+trap finish EXIT
+adb shell rm -rf /data/local/tmp/caving-test-screens >/dev/null 2>&1 || true
 
 echo "== Testing on $serial (Android $(adb shell getprop ro.build.version.release | tr -d '\r'))"
 adb wait-for-device

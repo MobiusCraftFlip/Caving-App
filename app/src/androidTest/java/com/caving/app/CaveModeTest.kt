@@ -133,6 +133,23 @@ class CaveModeTest {
         device.waitForIdle()
     }
 
+    /** Closes the on-screen keyboard if it's showing (it covers the bottom of the screen). */
+    private fun hideKeyboard() {
+        if (shell("dumpsys input_method").contains("mInputShown=true")) {
+            device.pressBack()
+            device.waitForIdle()
+        }
+    }
+
+    /** Scrolls up until [text] is on screen. */
+    private fun scrollTo(text: String) {
+        repeat(8) {
+            if (device.hasObject(By.text(text))) return
+            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
+            device.waitForIdle()
+        }
+    }
+
     /** From the library, through the checklist, as a person would. */
     private fun enterCaveMode() {
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -140,11 +157,7 @@ class CaveModeTest {
         click("Example Pot")
         click("Enter cave mode here")
         find("Before you go underground")
-        // The Start button is at the bottom of the checklist.
-        repeat(8) {
-            if (device.hasObject(By.text("Start cave mode"))) return@repeat
-            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
-        }
+        scrollTo("Start cave mode") // at the bottom of the checklist
         click("Start cave mode")
         assertTrue("cave mode opened", shows("Trip folder"))
         assertTrue(runBlocking { prefs.caveState.first().active })
@@ -210,6 +223,8 @@ class CaveModeTest {
         click("Call/SMS")
         field("Search contacts or type a number").text = "07700900123"
         field("Text message").text = "Out of the cave at 16:40"
+        hideKeyboard()
+        scrollTo("Queue SMS (sends when signal found)")
         click("Queue SMS (sends when signal found)")
         fun status() = runBlocking { prefs.smsQueue.first() }.singleOrNull()?.status
         SystemClock.sleep(1_000)
