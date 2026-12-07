@@ -307,13 +307,13 @@ struct Grey {
 
 /// Decoding straight to grey keeps a 340 MP scan at about 340 MB in memory.
 fn grey_jpeg(src: &Path) -> Result<Grey, String> {
-    use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
+    use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
     let data = std::fs::read(src).map_err(|e| format!("Couldn't read {}: {e}", src.display()))?;
     let opts = DecoderOptions::default()
         .jpeg_set_out_colorspace(ColorSpace::Luma)
         .set_max_width(1 << 17)
         .set_max_height(1 << 17);
-    let mut dec = zune_jpeg::JpegDecoder::new_with_options(data.as_slice(), opts);
+    let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data.as_slice()), opts);
     let px = dec.decode().map_err(|e| format!("Couldn't decode the JPEG: {e:?}"))?;
     let info = dec.info().ok_or("Couldn't decode the JPEG")?;
     let (w, h) = (info.width as usize, info.height as usize);
@@ -324,15 +324,15 @@ fn grey_jpeg(src: &Path) -> Result<Grey, String> {
 }
 
 fn grey_png(src: &Path) -> Result<Grey, String> {
-    use zune_png::zune_core::{options::DecoderOptions, result::DecodingResult};
+    use zune_png::zune_core::{bytestream::ZCursor, options::DecoderOptions, result::DecodingResult};
     let data = std::fs::read(src).map_err(|e| format!("Couldn't read {}: {e}", src.display()))?;
     let opts = DecoderOptions::default().png_set_strip_to_8bit(true).set_max_width(1 << 17).set_max_height(1 << 17);
-    let mut dec = zune_png::PngDecoder::new_with_options(data.as_slice(), opts);
+    let mut dec = zune_png::PngDecoder::new_with_options(ZCursor::new(data.as_slice()), opts);
     let DecodingResult::U8(raw) = dec.decode().map_err(|e| format!("Couldn't decode the PNG: {e:?}"))? else {
         return Err("Couldn't decode the PNG as 8-bit".into());
     };
-    let (w, h) = dec.get_dimensions().ok_or("Couldn't decode the PNG")?;
-    let n = dec.get_colorspace().ok_or("Couldn't decode the PNG")?.num_components();
+    let (w, h) = dec.dimensions().ok_or("Couldn't decode the PNG")?;
+    let n = dec.colorspace().ok_or("Couldn't decode the PNG")?.num_components();
     if n == 0 || raw.len() != w * h * n {
         return Err("Couldn't decode the PNG".into());
     }
@@ -393,6 +393,17 @@ pub fn today() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 12x8 white-to-black gradients, top to bottom, saved as RGB.
+    #[test]
+    fn decodes_png_and_jpeg_to_grey() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata");
+        for g in [grey_png(&dir.join("grey-test.png")).unwrap(), grey_jpeg(&dir.join("grey-test.jpg")).unwrap()] {
+            assert_eq!((g.w, g.h, g.px.len()), (12, 8, 96));
+            let (top, bottom) = (g.px[5], g.px[7 * 12 + 5]);
+            assert!(top > 200 && bottom < 55, "top {top}, bottom {bottom}");
+        }
+    }
 
     #[test]
     fn tiling() {
