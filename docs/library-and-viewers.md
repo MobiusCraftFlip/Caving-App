@@ -2,7 +2,11 @@
 
 ## The library is the filesystem
 
-`LibraryRepository` wraps the directory `filesDir/library/` in the app's private storage.
+`LibraryRepository` wraps the directory `library/` in the app's own folder in shared storage
+(`Android/data/com.caving.app/files/library`, chosen by `LibraryLocation`). The app needs no
+permission for it and other apps can't read it, but adb and USB file transfer can, so the desktop
+manager works with a release build. Like private storage, it's deleted when the app is
+uninstalled. A library left in private storage by an older version is moved there on first start.
 Folders are real directories and documents are real files, so there is no database to get out
 of sync, and a killed app can't corrupt the structure.
 
@@ -79,7 +83,8 @@ Garage). The desktop manager works on the bucket directly (see
 - **Setting up**: in the library, ⋮ > **Cloud sync settings**: the server, region, bucket, an
   optional folder in the bucket, and the keys. Or in the manager, **Cloud settings… > Send to
   phone** copies them over USB, so nothing has to be typed. They're kept in the app's private
-  `files/cloud.json`. **Test** lists the bucket to check them.
+  `files/cloud.json`; the copy the manager leaves beside the library is moved there and deleted
+  the next time the app reads its settings. **Test** lists the bucket to check them.
 - **Syncing**: the cloud icon in the library's top bar syncs the whole library. Only when it's
   tapped: never in the background, and not in cave mode. A line under the top bar shows what
   it's doing, and a message says how it went ("Synced: 3 downloaded, 1 uploaded").

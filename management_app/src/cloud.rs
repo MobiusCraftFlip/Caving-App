@@ -23,7 +23,8 @@ pub fn split(path: &str) -> (bool, &str) {
     }
 }
 
-/// The app's settings file for syncing, in its private `files` folder (see `Adb::write_app_file`).
+/// The settings file sent to the app, in its folder beside the library (`Adb::write_app_file`).
+/// The app moves it into its private storage and deletes it the next time it reads its settings.
 pub const PHONE_SETTINGS: &str = "cloud.json";
 
 pub fn is_cloud(path: &str) -> bool {
