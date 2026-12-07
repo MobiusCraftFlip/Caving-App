@@ -88,9 +88,11 @@ class LibraryUiTest {
         compose.clickLabel("Rename")
         compose.onNode(hasSetTextAction()).performTextReplacement("Plan.png")
         compose.clickLabel("Rename")
-        // The app renames the document, then its sidecar and mark: wait for all of it.
+        // The app renames the document, updates its mark, writes the sidecar under the new name
+        // and deletes the old one last: wait for all of it.
         compose.waitFor("the rename to finish") {
-            file("$CAVE/Plan.png").exists() && file("$CAVE/Plan.toml").exists() && types(CAVE).contains("survey\tPlan.png")
+            file("$CAVE/Plan.png").exists() && file("$CAVE/Plan.toml").exists() && !file(SIDECAR).exists() &&
+                types(CAVE).contains("survey\tPlan.png")
         }
 
         assertFalse(file(SURVEY).exists())
@@ -132,13 +134,15 @@ class LibraryUiTest {
             compose.waitForText(path)
         }
         compose.clickLabel("Move here")
-        // The app moves the document, then its sidecar and mark: wait for all of it.
+        // The app moves the document and its mark, writes the sidecar in the new folder and
+        // deletes the old one last: wait for all of it.
         compose.waitFor("the move to finish") {
             file("$CAVE/Old/Example Pot survey.png").exists() && file("$CAVE/Old/Example Pot survey.toml").exists() &&
-                types("$CAVE/Old").contains("survey\tExample Pot survey.png")
+                !file(SIDECAR).exists() && types("$CAVE/Old").contains("survey\tExample Pot survey.png")
         }
 
         assertFalse(file(SURVEY).exists())
+        assertFalse("the old sidecar is gone", file(SIDECAR).exists())
         assertTrue(types("$CAVE/Old").contains("survey\tExample Pot survey.png"))
         assertFalse(types(CAVE).contains("Example Pot survey.png"))
         val side = Sidecars.parse(file("$CAVE/Old/Example Pot survey.toml").readText())!!

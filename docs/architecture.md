@@ -33,7 +33,7 @@ caving_app/
 |---|---|
 | Language / UI | Kotlin, Jetpack Compose, Material 3 |
 | Build | AGP 9 (built-in Kotlin), Gradle 9.1, version catalog in `gradle/libs.versions.toml` |
-| SDK levels | `minSdk 27` (first with `setShowWhenLocked`), `targetSdk`/`compileSdk 36` |
+| SDK levels | `minSdk 27` (first with `setShowWhenLocked`), `targetSdk 36`, `compileSdk 37` |
 | Persistence | Files on disk (library) + Preferences DataStore (`Prefs`) |
 | Dependencies | Compose BOM, Navigation-Compose, DataStore, DocumentFile, ExifInterface, a Markdown renderer. No network, analytics or DI libraries: cloud sync uses `HttpURLConnection` and its own S3 signing (`sync/`). |
 
