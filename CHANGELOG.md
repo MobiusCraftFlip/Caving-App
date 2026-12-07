@@ -69,7 +69,8 @@ The first version of the app and the manager.
 - Browses the app's library over USB. Files and folders can be uploaded (including by drag and
   drop from the file manager), downloaded, renamed, created and deleted.
 - Works with release builds of the app: it uses plain `adb shell` and `adb push` on the app's
-  shared folder instead of `run-as`, which needed a debug build.
+  shared folder instead of `run-as`, which needed a debug build. Android 11's adb can't reach apps'
+  folders, so on Android 11 phones the manager says so instead of managing files.
 - **Move to…** and drag and drop onto folders and **↑ Up**. Moves take the document's mark and its
   sidecar along and rewrite topo paths. A move is refused if it would overwrite something or
   move a folder into itself.
@@ -113,6 +114,6 @@ The first version of the app and the manager.
 - Integration tests on an Android emulator: instrumented tests drive the app's UI and check the
   library on disk, and the manager's emulator tests work on the same library as the app and check
   each other's changes. `tools/integration-tests.sh` (or `.ps1`) runs them, refusing to run on a
-  phone; `.github/workflows/integration.yml` runs them in CI on Android 11 and 15.
+  phone; `.github/workflows/integration.yml` runs them in CI on Android 12 and 15.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

@@ -321,7 +321,14 @@ The library is in the app's own folder in shared storage,
 `/sdcard/Android/data/com.caving.app/files/library`. Android creates the folder when the app first
 runs and lets the app use it without any permission. Other apps can't read it (Android 11 and
 later), but the adb shell can, so the manager works with **any build** of the app, release
-included. Every file operation is a plain `adb shell` script:
+included.
+
+**Except on Android 11.** Its adb shell isn't in the `ext_data_rw` group, so `adb shell`,
+`push` and `pull` all get "Permission denied" under `Android/data`. Android 12 gave the shell
+that access back, and Android 10 and earlier don't restrict it. On an Android 11 phone the app
+works, but the manager can't manage its library, and says so ("This phone runs Android 11…").
+
+Every file operation is a plain `adb shell` script:
 
 | Operation | Implementation |
 |---|---|
@@ -330,7 +337,7 @@ included. Every file operation is a plain `adb shell` script:
 | Folders to move to | `find . -type d` in the library (hidden folders left out) |
 | Small text files (`.doctypes`, topo marks) | Read with `cat`; written in one step with `printf … > .name.tmp && mv` |
 | Mark as | Read the folder's `.doctypes`, change the selected names, write it back (`printf … > .doctypes.tmp && mv`), or remove it when empty |
-| Upload | `mkdir -p` the folder, then `adb push` each item straight into it |
+| Upload | `adb push` each item to `/data/local/tmp/caving_manager/`, then `mkdir -p` the folder and `cp -r` into it from the shell, then delete the temp folder. (Android 12's adb can push a file into the app's folder but not create subfolders there.) |
 | Download | `adb exec-out sh -c 'cd … && tar -cf - <names>'`, streamed into the `tar` crate and unpacked with `unpack_in` (refuses paths that escape the target folder) |
 
 Shell safety:

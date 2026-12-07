@@ -275,6 +275,6 @@ an S3 server, don't run.
 
 [.github/workflows/integration.yml](../.github/workflows/integration.yml) runs the
 [integration tests](#integration-tests-on-an-emulator) on the same events: it builds everything,
-starts an emulator on `ubuntu-latest` with KVM (`android-emulator-runner`), on Android 11 (API 30)
+starts an emulator on `ubuntu-latest` with KVM (`android-emulator-runner`), on Android 12 (API 31)
 and Android 15 (API 35), and runs `tools/integration-tests.sh`. Test reports are uploaded when it
 fails.

@@ -11,6 +11,8 @@ for Windows and Linux. Everything goes through `adb` over USB:
 The library is in the app's folder in shared storage
 (`/sdcard/Android/data/com.caving.app/files/library`), which adb can reach with any build of
 the app, release included. Open the app once after installing it, so the folder exists.
+Android 11 is the exception: its adb can't reach apps' folders, so file management doesn't work
+on Android 11 phones (10 and earlier, and 12 and later, are fine).
 
 `adb` is found via `$ADB`, then the SDK in the project's `local.properties`, `$ANDROID_HOME`, then `PATH`.
 If there's none, **Install adb…** downloads Google's platform-tools (checked against Google's SHA-1) into a per-user folder.
