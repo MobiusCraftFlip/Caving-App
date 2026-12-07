@@ -1,0 +1,96 @@
+# Kotlin is held below the newest version because CodeQL can't analyse it yet (the ignore rule
+# between "kotlin-codeql-begin" and "kotlin-codeql-end" in dependabot.yml). Once a week this
+# tries the newest Kotlin under CodeQL, the same build code scanning does. When it works, it
+# opens a pull request removing the rule, and once that's merged Dependabot proposes the Kotlin
+# update again. If the trial build fails for any other reason, this workflow fails.
+name: Kotlin and CodeQL
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is Kotlin still held back?
+        id: rule
+        run: |
+          if grep -q 'kotlin-codeql-begin' .github/dependabot.yml; then echo held=true >> "$GITHUB_OUTPUT"
+          else echo "No rule in dependabot.yml: nothing to check."; echo held=false >> "$GITHUB_OUTPUT"; fi
+
+      - name: Newest Kotlin release
+        if: steps.rule.outputs.held == 'true'
+        id: kotlin
+        run: |
+          v=$(curl -fsSL https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugin/maven-metadata.xml \
+            | grep -oE '<version>[0-9]+\.[0-9]+\.[0-9]+</version>' | sed 's/<[^>]*>//g' | sort -V | tail -1)
+          echo "Newest Kotlin: $v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          sed -i "s/^kotlin = .*/kotlin = \"$v\"/" gradle/libs.versions.toml
+
+      - uses: actions/setup-java@v6
+        if: steps.rule.outputs.held == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.rule.outputs.held == 'true'
+
+      # Traces the next steps' build, as code scanning does; nothing is uploaded.
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: steps.rule.outputs.held == 'true'
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      - name: Build with the newest Kotlin under CodeQL
+        if: steps.rule.outputs.held == 'true'
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
+
+      - name: Still too recent for CodeQL
+        if: steps.rule.outputs.held == 'true' && steps.build.outcome != 'success'
+        run: |
+          if grep -q 'KotlinVersionTooRecent' build.log; then
+            grep -m1 -o 'Kotlin version .* is too recent.*' build.log
+            echo "CodeQL doesn't support Kotlin ${{ steps.kotlin.outputs.version }} yet; trying again next week."
+          else
+            echo "::error::The trial build failed for another reason; see the log above."
+            exit 1
+          fi
+
+      - name: Open a pull request removing the rule
+        if: steps.rule.outputs.held == 'true' && steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.kotlin.outputs.version }}
+        run: |
+          branch=kotlin-codeql-supported
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "A pull request is already open."; exit 0
+          fi
+          git checkout -- gradle/libs.versions.toml
+          sed -i '/# kotlin-codeql-begin/,/# kotlin-codeql-end/d' .github/dependabot.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -qam "Dependabot: stop holding Kotlin back, CodeQL now supports $VERSION"
+          git push -q --force origin "$branch"
+          body="CodeQL can now analyse Kotlin $VERSION (the trial build under CodeQL passed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}). This removes the Dependabot rule holding Kotlin back; once merged, Dependabot will propose the Kotlin update."
+          gh pr create --head "$branch" --title "Let Dependabot update Kotlin again (CodeQL supports $VERSION)" --body "$body" \
+            || gh issue create --title "CodeQL now supports Kotlin $VERSION" \
+                 --body "$body Couldn't open the pull request automatically; the change is on the branch \`$branch\`."
