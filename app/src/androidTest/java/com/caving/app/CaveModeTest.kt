@@ -133,6 +133,15 @@ class CaveModeTest {
         device.waitForIdle()
     }
 
+    /** Taps [text] until [expected] appears, for taps the system may swallow during a transition. */
+    private fun clickUntilShown(text: String, expected: String) {
+        repeat(3) {
+            click(text)
+            if (shows(expected, 5_000)) return
+        }
+        find(expected) // fails with a screenshot
+    }
+
     /** Closes the on-screen keyboard if it's showing (it covers the bottom of the screen). */
     private fun hideKeyboard() {
         if (shell("dumpsys input_method").contains("mInputShown=true")) {
@@ -186,9 +195,9 @@ class CaveModeTest {
         assertTrue("back in from the notification", shows("Trip folder"))
         assertTrue("still locked", keyguard.isKeyguardLocked)
 
-        // Exiting asks for the PIN.
-        click("Exit")
-        find("Exit cave mode?")
+        // Exiting asks for the PIN. (Right after the notification shade closes, Android 15 can drop
+        // the first tap, so tap again until the dialog shows.)
+        clickUntilShown("Exit", "Exit cave mode?")
         // The dialog's Exit button is above the navigation bar's Exit.
         device.findObjects(By.text("Exit")).minByOrNull { it.visibleBounds.top }!!.click()
         SystemClock.sleep(2_000)
