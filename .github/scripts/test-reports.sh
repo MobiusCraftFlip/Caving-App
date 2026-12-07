@@ -5,7 +5,8 @@
 # ./site.
 #
 #   test-reports.sh publish        # after a "Tests" or "Integration tests" run (env below)
-#   test-reports.sh remove <pr>    # when a pull request closes
+#   test-reports.sh prune          # removes the reports of pull requests that have closed
+# publish prunes too, so closed pull requests' folders go at the next run as well as daily.
 # DRY_RUN=1 skips the push and prints the pull request comment instead of posting it.
 #
 # Layout of the site:
@@ -149,17 +150,31 @@ publish() {
     done
     jq -n --arg w "$WORKFLOW" --arg c "$CONCLUSION" --arg s "$HEAD_SHA" --arg u "$RUN_URL" --argjson r "$reports" \
         '{workflow: $w, conclusion: $c, sha: $s, run_url: $u, reports: $r}' > "$dest/meta.json"
+    remove_closed
     write_indexes
     push_site "Reports: $target $slug (${HEAD_SHA:0:7})"
     [ -z "$pr" ] || comment "$pr"
     echo "Published to $PAGES/$target/"
 }
 
-remove() {
-    local pr=${1:?pull request number}
-    rm -rf "$SITE/pr/$pr"
+# Deletes the folders of pull requests that are no longer open.
+remove_closed() {
+    local dir pr state
+    for dir in "$SITE"/pr/*/; do
+        [ -d "$dir" ] || continue
+        pr=$(basename "$dir")
+        state=$(gh pr view "$pr" -R "$REPO" --json state --jq .state 2>/dev/null || echo UNKNOWN)
+        if [ "$state" = CLOSED ] || [ "$state" = MERGED ]; then
+            echo "Removing the reports of #$pr ($state)"
+            rm -rf "$dir"
+        fi
+    done
+}
+
+prune() {
+    remove_closed
     write_indexes
-    push_site "Reports: remove pr/$pr (closed)"
+    push_site "Reports: remove closed pull requests"
 }
 
 "$@"

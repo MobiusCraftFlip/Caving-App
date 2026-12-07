@@ -4,14 +4,17 @@
 # Runs after "Tests" or "Integration tests" finishes, with this repository's permissions but
 # without running the pull request's code: it only copies the runs' report artifacts onto the
 # gh-pages branch (.github/scripts/test-reports.sh). Pull requests from forks aren't published.
+# Closed pull requests' reports are removed by each publish and by a daily run (no
+# pull_request_target, which GitHub restricts on public repositories).
 name: Test reports
 
 on:
   workflow_run:
     workflows: [Tests, Integration tests]
     types: [completed]
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: '30 4 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -47,18 +50,17 @@ jobs:
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: .github/scripts/test-reports.sh publish
 
-  remove:
-    if: github.event_name == 'pull_request_target'
+  prune:
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     steps:
-      # pull_request_target checks out the base branch, not the pull request.
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
           ref: gh-pages
           path: site
-      - name: Remove the closed pull request's reports
+      - name: Remove closed pull requests' reports
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: .github/scripts/test-reports.sh remove ${{ github.event.pull_request.number }}
+        run: .github/scripts/test-reports.sh prune
