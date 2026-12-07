@@ -27,8 +27,7 @@ that installs the app and manages its library over USB.
 - **Tools** (`tools/`): Python scripts, such as a converter from PDF route descriptions to
   Markdown for the phone.
 
-The full documentation is in [docs/](docs/README.md). The source is at
-<https://forge.scoutdev.org/orson/cave_app>.
+The full documentation is in [docs/](docs/README.md).
 
 ## Screenshots
 
