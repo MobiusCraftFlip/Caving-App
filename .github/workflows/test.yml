@@ -36,7 +36,18 @@ jobs:
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
-      # Every run, so the latest report on main can be published (reports.yml).
+      # Failures as annotations on the pull request, and a results table in the run's summary.
+      # (Annotations only, so it works with the read-only token of Dependabot's pull requests.)
+      - name: Annotate test results
+        if: always()
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
+        with:
+          report_paths: app/build/test-results/testDebugUnitTest/*.xml
+          annotate_only: true
+          detailed_summary: true
+          check_name: Android unit tests
+
+      # Every run, for the HTML reports site (reports.yml).
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7

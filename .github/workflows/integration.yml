@@ -82,7 +82,17 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
           script: bash tools/integration-tests.sh
 
-      # Every run, so the latest reports on main can be published (reports.yml).
+      # Failures as annotations on the pull request, and a results table in the run's summary.
+      - name: Annotate test results
+        if: always()
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
+        with:
+          report_paths: app/build/outputs/androidTest-results/connected/debug/*.xml
+          annotate_only: true
+          detailed_summary: true
+          check_name: Emulator (API ${{ matrix.api-level }})
+
+      # Every run, for the HTML reports site (reports.yml).
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7
