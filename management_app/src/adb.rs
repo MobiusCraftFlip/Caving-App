@@ -17,6 +17,8 @@ pub const LIBRARY: &str = "/sdcard/Android/data/com.caving.app/files/library";
 pub const TYPES_FILE: &str = ".doctypes";
 /// Valid document types (the app's `DocType` keys).
 pub const DOC_TYPES: [&str; 3] = ["survey", "route", "topo"];
+/// Where uploads are pushed before they're copied into the library.
+const TMP: &str = "/data/local/tmp/caving_manager";
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -234,7 +236,7 @@ impl Adb {
         if code != 0 {
             let msg = body.trim();
             if code == NO_APP_EXIT && msg.contains(NO_APP) {
-                return Err("The caving app's folder isn't on this phone. Install the app and open it once.".into());
+                return Err(no_app_message(msg));
             }
             return Err(if msg.is_empty() { format!("Command failed (exit {code})") } else { msg.to_string() });
         }
@@ -359,21 +361,29 @@ impl Adb {
 
     /// Copies local files or folders into library folder `dest`.
     pub fn upload(&self, locals: &[PathBuf], dest: &str, log: &mut dyn FnMut(String)) -> Result<usize> {
+        // Pushed to adb's temp folder first and copied in from the shell: on some Android
+        // versions (12 at least) adb can push a file into the app's folder but not create
+        // subfolders there ("secure_mkdirs failed"), while the shell's mkdir and cp can.
         let dest_dir = library_path(dest);
         self.run_sh(&format!("mkdir -p {}", sh_quote(&dest_dir)))?;
-        let mut count = 0;
-        for local in locals {
-            let name = local
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .ok_or_else(|| format!("Bad path {}", local.display()))?;
-            validate_name(&name)?;
-            log(format!("Uploading {name}…"));
-            // adb passes the destination to the device without a shell, so it isn't quoted.
-            self.run(&["push", &local.to_string_lossy(), &format!("{dest_dir}/")])?;
-            count += 1;
-        }
-        Ok(count)
+        self.run(&["shell", &format!("rm -rf {TMP} && mkdir -p {TMP}")])?;
+        let result = (|| {
+            let mut count = 0;
+            for local in locals {
+                let name = local
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .ok_or_else(|| format!("Bad path {}", local.display()))?;
+                validate_name(&name)?;
+                log(format!("Uploading {name}…"));
+                self.run(&["push", &local.to_string_lossy(), &format!("{TMP}/")])?;
+                count += 1;
+            }
+            self.run_sh(&format!("cp -r {TMP}/. {}/", sh_quote(&dest_dir)))?;
+            Ok(count)
+        })();
+        let _ = self.run(&["shell", &format!("rm -rf {TMP}")]);
+        result
     }
 
     /// Downloads entries (files or folders) from library folder `parent` into local `dest`.
@@ -461,8 +471,22 @@ const NO_APP_EXIT: i32 = 97;
 
 /// `script`, run only if the app's folder exists. Without that check, `mkdir -p` would create
 /// the folder for an app that isn't installed, and Android would then refuse to give it to the app.
+/// When it's missing, the Android API level is printed too (see [no_app_message]).
 fn app_script(script: &str) -> String {
-    format!("[ -d {APP_DIR} ] || {{ echo {NO_APP}; exit {NO_APP_EXIT}; }}; {script}")
+    format!("[ -d {APP_DIR} ] || {{ echo {NO_APP} $(getprop ro.build.version.sdk); exit {NO_APP_EXIT}; }}; {script}")
+}
+
+/// Why the app's folder can't be reached, from the `__NO_APP__ <API level>` line.
+fn no_app_message(out: &str) -> String {
+    let api = out.split(NO_APP).nth(1).and_then(|r| r.split_whitespace().next()).and_then(|v| v.parse::<u32>().ok());
+    if api == Some(30) {
+        // Android 11's adb shell isn't allowed into Android/data at all (12 gave it access back).
+        "This phone runs Android 11, which doesn't let adb reach apps' folders, so the manager can't \
+         manage the library here. Android 10 and earlier, and Android 12 and later, work."
+            .into()
+    } else {
+        "The caving app's folder isn't on this phone. Install the app and open it once.".into()
+    }
 }
 
 fn split_exit(out: &str) -> (String, i32) {
@@ -593,6 +617,9 @@ mod tests {
         assert_eq!(library_path(""), "/sdcard/Android/data/com.caving.app/files/library");
         assert_eq!(library_path("a b"), "/sdcard/Android/data/com.caving.app/files/library/a b");
         assert!(app_script("ls").ends_with("; ls"));
+        assert!(no_app_message("__NO_APP__ 30\n").contains("Android 11"));
+        assert!(no_app_message("__NO_APP__ 34\n").contains("open it once"));
+        assert!(no_app_message("__NO_APP__\n").contains("open it once"));
         assert_eq!(unescape_properties("C\\:/Users/x"), "C:/Users/x");
     }
 

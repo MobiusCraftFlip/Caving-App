@@ -23,8 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest Android with the shared-folder rules the app relies on (11), and a recent one.
-        api-level: [30, 35]
+        # Android 12, the oldest with Android 11's shared-folder rules where adb can reach the app's
+        # folder (Android 11's adb can't: see docs/management-app.md), and a recent one.
+        api-level: [31, 35]
     steps:
       - uses: actions/checkout@v4
 
