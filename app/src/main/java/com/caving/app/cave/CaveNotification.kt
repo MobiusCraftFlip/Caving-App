@@ -23,7 +23,14 @@ import kotlinx.coroutines.launch
  * no battery; there is no service behind it.
  */
 object CaveNotification {
-    private const val CHANNEL = "cave_mode"
+    /**
+     * Default importance, but with no sound or vibration. A low-importance ("silent") channel
+     * would be quieter on paper, but stock Android hides silent notifications on the lock
+     * screen by default, which is where this one is needed. Channels can't change importance
+     * once created, so this replaces the old low-importance channel [OLD_CHANNEL].
+     */
+    private const val CHANNEL = "cave_mode_lock_screen"
+    private const val OLD_CHANNEL = "cave_mode"
     private const val ID = 1
 
     fun show(context: Context) {
@@ -33,10 +40,13 @@ object CaveNotification {
 
         val nm = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.deleteNotificationChannel(OLD_CHANNEL)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Cave mode", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, "Cave mode", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Reopen cave mode from the lock screen"
                     lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    setSound(null, null)
+                    enableVibration(false)
                     setShowBadge(false)
                 }
             )
@@ -66,7 +76,7 @@ object CaveNotification {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         try {
             NotificationManagerCompat.from(context).notify(ID, n)
