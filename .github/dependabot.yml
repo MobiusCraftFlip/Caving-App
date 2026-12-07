@@ -1,0 +1,8 @@
+# The workflows pin third-party actions to commit hashes (so a moved tag can't change what runs).
+# Dependabot opens a pull request when a pinned action has a new release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
