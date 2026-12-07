@@ -1,9 +1,11 @@
-# Publishes HTML test reports to GitHub Pages: https://mobiuscraftflip.github.io/Caving-App/
+# Publishes HTML test reports to https://caving-reports.k3s.scoutdev.org/ (Garage S3 bucket
+# `caving-reports` in website mode; see cluster/garage/caving-reports.yaml in the infrastructure repo)
 #   main/          the latest runs on main
 #   pr/<number>/   the latest runs of each open pull request, linked from a comment on it
 # Runs after "Tests" or "Integration tests" finishes, with this repository's permissions but
-# without running the pull request's code: it only copies the runs' report artifacts onto the
-# gh-pages branch (.github/scripts/test-reports.sh). Pull requests from forks aren't published.
+# without running the pull request's code: it only copies the runs' report artifacts into the
+# bucket (.github/scripts/test-reports.sh). The bucket's write key is in the secrets
+# REPORTS_S3_ACCESS_KEY_ID and REPORTS_S3_SECRET_ACCESS_KEY. Pull requests from forks aren't published.
 # Closed pull requests' reports are removed by each publish and by a daily run (no
 # pull_request_target, which GitHub restricts on public repositories).
 name: Test reports
@@ -17,25 +19,29 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
   actions: read
 
 concurrency:
-  group: gh-pages
+  group: test-reports
   cancel-in-progress: false
 
 jobs:
   publish:
     if: github.event_name == 'workflow_run'
     runs-on: ubuntu-latest
+    env:
+      S3_ENDPOINT: https://garage.k3s.scoutdev.org
+      AWS_DEFAULT_REGION: garage
+      AWS_ACCESS_KEY_ID: ${{ secrets.REPORTS_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.REPORTS_S3_SECRET_ACCESS_KEY }}
+      # Garage doesn't need the CLI's default CRC checksums on every upload.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
       # The default branch's script, never the pull request's.
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          ref: gh-pages
-          path: site
       - name: Publish the reports
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,12 +59,16 @@ jobs:
   prune:
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
+    env:
+      S3_ENDPOINT: https://garage.k3s.scoutdev.org
+      AWS_DEFAULT_REGION: garage
+      AWS_ACCESS_KEY_ID: ${{ secrets.REPORTS_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.REPORTS_S3_SECRET_ACCESS_KEY }}
+      # Garage doesn't need the CLI's default CRC checksums on every upload.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          ref: gh-pages
-          path: site
       - name: Remove closed pull requests' reports
         env:
           GH_TOKEN: ${{ github.token }}
