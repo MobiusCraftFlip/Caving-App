@@ -17,6 +17,8 @@ The first version of the app and the manager.
 - The library is kept in the app's folder in shared storage
   (`Android/data/com.caving.app/files/library`), where a computer can reach it over USB with a
   release build. A library in private storage from an older version is moved there on first start.
+  If that folder can't be written (for example it was created over adb before the app first
+  ran), the app keeps the library in private storage instead of failing to start.
 - PDFs and images can be marked as a **survey**, **route description** or **rigging topo**, each
   shown with its own icon. Marks are kept in a `.doctypes` file in each folder, so they stay with
   the files when they're renamed or moved.
@@ -67,7 +69,8 @@ The first version of the app and the manager.
 - Browses the app's library over USB. Files and folders can be uploaded (including by drag and
   drop from the file manager), downloaded, renamed, created and deleted.
 - Works with release builds of the app: it uses plain `adb shell` and `adb push` on the app's
-  shared folder instead of `run-as`, which needed a debug build.
+  shared folder instead of `run-as`, which needed a debug build. Android 11's adb can't reach apps'
+  folders, so on Android 11 phones the manager says so instead of managing files.
 - **Move to…** and drag and drop onto folders and **↑ Up**. Moves take the document's mark and its
   sidecar along and rewrite topo paths. A move is refused if it would overwrite something or
   move a folder into itself.
@@ -106,7 +109,11 @@ The first version of the app and the manager.
   `~/.gradle/gradle.properties`) signs debug builds the same way on every machine.
 - Licensed under the GNU General Public License v3.0 or later. `LICENSES/` holds the licence
   text and the licences of the third-party software used.
-- A GitHub Actions workflow (`.github/workflows/test.yml`) runs the Android and manager unit
-  tests on Linux and Windows.
+- A GitHub Actions workflow (`.github/workflows/test.yml`) runs the Android unit tests on Linux
+  and the manager unit tests on Linux and Windows.
+- Integration tests on an Android emulator: instrumented tests drive the app's UI and check the
+  library on disk, and the manager's emulator tests work on the same library as the app and check
+  each other's changes. `tools/integration-tests.sh` (or `.ps1`) runs them, refusing to run on a
+  phone; `.github/workflows/integration.yml` runs them in CI on Android 12 and 15.
 
 [Unreleased]: https://forge.scoutdev.org/orson/cave_app/commits/branch/main

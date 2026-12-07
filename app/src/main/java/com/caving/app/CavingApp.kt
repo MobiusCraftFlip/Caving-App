@@ -30,8 +30,9 @@ class AppContainer(context: Context) {
         val root = library.root
         val marker = File(context.filesDir, ".welcomed")
         if (!marker.exists()) {
-            File(root, "Welcome.md").writeText(WELCOME)
-            marker.createNewFile()
+            // A missing welcome note mustn't stop the app from starting.
+            runCatching { File(root, "Welcome.md").writeText(WELCOME) }
+            runCatching { marker.createNewFile() }
         }
     }
 
