@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Publishes HTML test reports to the gh-pages branch (served by GitHub Pages), one folder per
-# target, and keeps a comment on each pull request linking to its reports. Run by
-# .github/workflows/reports.yml from the default branch; the gh-pages branch is checked out in
-# ./site.
+# Publishes HTML test reports to an S3 bucket served as a website (Garage's web endpoint, at
+# REPORTS_URL), one folder per target, and keeps a comment on each pull request linking to its
+# reports. Run by .github/workflows/reports.yml from the default branch. The bucket is copied
+# into ./site, changed there and copied back (AWS CLI; credentials in the AWS_* variables).
 #
 #   test-reports.sh publish        # after a "Tests" or "Integration tests" run (env below)
 #   test-reports.sh prune          # removes the reports of pull requests that have closed
 # publish prunes too, so closed pull requests' folders go at the next run as well as daily.
-# DRY_RUN=1 skips the push and prints the pull request comment instead of posting it.
+# DRY_RUN=1 skips the upload and prints the pull request comment instead of posting it.
 #
 # Layout of the site:
 #   index.html                    main and the open pull requests
@@ -18,8 +18,10 @@ set -euo pipefail
 SITE=site
 MARKER='<!-- caving-test-reports -->'
 : "${REPO:?}" "${GH_TOKEN:?}"
-PAGES=$(gh api "repos/$REPO/pages" --jq .html_url 2>/dev/null || echo "https://${REPO%%/*}.github.io/${REPO#*/}/")
+BUCKET=${REPORTS_BUCKET:-caving-reports}
+PAGES=${REPORTS_URL:-https://caving-reports.k3s.scoutdev.org}
 PAGES=${PAGES%/}
+s3() { aws s3 --endpoint-url "${S3_ENDPOINT:?}" --only-show-errors "$@"; }
 
 icon() {
     case "$1" in
@@ -81,22 +83,19 @@ $(rows "$target" "$up" | table_html)
 <p>HTML reports from the latest runs on <code>main</code> and on each open pull request.
 The manager's Rust tests have no HTML report; see their runs on <a href=\"https://github.com/$REPO/actions\">GitHub Actions</a>.</p>
 $body" > "$SITE/index.html"
-    touch "$SITE/.nojekyll"
+}
+
+fetch_site() {
+    mkdir -p "$SITE"
+    s3 sync "s3://$BUCKET" "$SITE"
 }
 
 push_site() {
     local message=$1
-    if [ -n "${DRY_RUN:-}" ]; then echo "(dry run) would commit and push: $message"; return 0; fi
-    git -C "$SITE" config user.name "github-actions[bot]"
-    git -C "$SITE" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-    git -C "$SITE" add -A
-    git -C "$SITE" diff --cached --quiet && return 0
-    git -C "$SITE" commit -q -m "$message"
-    for _ in 1 2 3; do
-        git -C "$SITE" push -q origin HEAD:gh-pages && return 0
-        git -C "$SITE" pull -q --rebase origin gh-pages
-    done
-    return 1
+    if [ -n "${DRY_RUN:-}" ]; then echo "(dry run) would upload: $message"; return 0; fi
+    # no-cache: browsers check back, so a new run's reports show up straight away.
+    s3 sync "$SITE" "s3://$BUCKET" --delete --cache-control no-cache
+    echo "Uploaded: $message"
 }
 
 comment() {
@@ -135,6 +134,7 @@ publish() {
         Tests) slug=unit-tests ;; "Integration tests") slug=integration ;; *) slug=$(echo "$WORKFLOW" | tr 'A-Z ' 'a-z-') ;;
     esac
 
+    fetch_site
     local dest=$SITE/$target/$slug tmp
     tmp=$(mktemp -d)
     gh run download "$RUN_ID" -R "$REPO" -D "$tmp" || true
@@ -172,6 +172,7 @@ remove_closed() {
 }
 
 prune() {
+    fetch_site
     remove_closed
     write_indexes
     push_site "Reports: remove closed pull requests"
