@@ -1,5 +1,13 @@
 # Caving app
 
+[![Tests](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/test.yml)
+[![Integration tests](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/MobiusCraftFlip/Caving-App/actions/workflows/integration.yml)
+[![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
+[![Android 8.1+](https://img.shields.io/badge/Android-8.1%2B-3DDC84?logo=android&logoColor=white)](docs/building-and-testing.md)
+[![Manager: Windows | Linux](https://img.shields.io/badge/manager-Windows%20%7C%20Linux-informational)](docs/management-app.md)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](app/)
+[![Rust + Qt 6](https://img.shields.io/badge/Rust-Qt%206-000000?logo=rust&logoColor=white)](management_app/)
+
 > **A personal project.** This is built for my own caving trips and my own phone, and isn't
 > designed for other people to use yet. Expect rough edges, missing set-up help and changes that
 > break things without warning. You're welcome to read the code, learn from it or fork it, but
