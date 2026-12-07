@@ -154,8 +154,9 @@ class LibraryUiTest {
     fun opensMarkdown() {
         openCave()
         compose.onNodeWithText("Route description.md").performClick()
+        // The renderer can show the heading a moment before the paragraph under it.
         compose.waitForText("Entrance Pitch (P8)")
-        compose.onNodeWithText("Rig from the Y-hang.").assertExists()
+        compose.waitForText("Rig from the Y-hang.")
     }
 
     @Test
