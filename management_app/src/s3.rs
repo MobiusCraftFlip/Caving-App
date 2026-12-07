@@ -5,7 +5,7 @@
 //! Uploads are single PUTs streamed from the file with an unsigned payload, so a file of any size
 //! (up to S3's 5 GB) never has to be read twice or held in memory.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
