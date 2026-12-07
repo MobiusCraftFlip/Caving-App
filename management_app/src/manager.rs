@@ -75,6 +75,8 @@ pub mod qobject {
         #[qinvokable]
         fn build_and_install(self: Pin<&mut Manager>);
         #[qinvokable]
+        fn build_release_and_install(self: Pin<&mut Manager>);
+        #[qinvokable]
         fn launch_app(self: Pin<&mut Manager>);
         #[qinvokable]
         fn stop_app(self: Pin<&mut Manager>);
@@ -686,11 +688,27 @@ impl qobject::Manager {
     }
 
     pub fn build_and_install(self: Pin<&mut Self>) {
-        self.spawn_job("Building the debug APK (this can take a minute)", false, move |adb, _, log| {
+        self.build_variant_and_install(false);
+    }
+
+    /// The minified release build. It's signed with the same debug key as debug builds (see
+    /// app/build.gradle.kts), so it installs over either.
+    pub fn build_release_and_install(self: Pin<&mut Self>) {
+        self.build_variant_and_install(true);
+    }
+
+    fn build_variant_and_install(self: Pin<&mut Self>, release: bool) {
+        let (label, task, apk) = if release {
+            ("Building the release APK (minifying takes a few minutes)", "assembleRelease", "release/app-release.apk")
+        } else {
+            ("Building the debug APK (this can take a minute)", "assembleDebug", "debug/app-debug.apk")
+        };
+        let kind = if release { "release" } else { "debug" };
+        self.spawn_job(label, false, move |adb, _, log| {
             let root = adb::project_root().ok_or("Couldn't find the Android project folder")?;
             let gradlew = root.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" });
             let mut cmd = Command::new(&gradlew);
-            cmd.current_dir(&root).args(["assembleDebug", "--console=plain", "-q"]);
+            cmd.current_dir(&root).args([task, "--console=plain", "-q"]);
             if let Some(j) = find_java_home() {
                 cmd.env("JAVA_HOME", j);
             }
@@ -711,11 +729,11 @@ impl qobject::Manager {
             if !out.status.success() {
                 return Err(format!("Build failed:\n{}", text.trim()));
             }
-            log("Build finished, installing…".into());
-            let apk = root.join("app/build/outputs/apk/debug/app-debug.apk");
+            let apk = root.join("app/build/outputs/apk").join(apk);
+            log(format!("Built {}, installing…", apk.display()));
             adb.install(&apk)?;
             let v = adb.installed_version()?.unwrap_or_default();
-            Ok(Outcome::Message(format!("Built and installed v{v}")))
+            Ok(Outcome::Message(format!("Built and installed v{v} ({kind})")))
         });
     }
 

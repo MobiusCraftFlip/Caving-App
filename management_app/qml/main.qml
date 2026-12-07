@@ -316,6 +316,15 @@ ApplicationWindow {
                         enabled: win.connected && !mgr.busy
                         onClicked: mgr.buildAndInstall()
                     }
+                    Button {
+                        text: "Build release APK && install"
+                        Layout.fillWidth: true
+                        enabled: win.connected && !mgr.busy
+                        onClicked: mgr.buildReleaseAndInstall()
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: "Minified and optimised; signed with the same key as debug builds, so it installs over them"
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         Button { text: "Launch"; Layout.fillWidth: true; enabled: win.connected && !mgr.busy; onClicked: mgr.launchApp() }
