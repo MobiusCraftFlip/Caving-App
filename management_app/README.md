@@ -8,8 +8,9 @@ for Windows and Linux. Everything goes through `adb` over USB:
 - **Manage the offline library** on the phone: browse folders, upload files or whole folders
   (buttons, or drag and drop from the file manager), download, rename, create folders and delete.
 
-File management uses `adb shell run-as com.caving.app`, which only works with a **debug build**
-of the caving app (the one `gradlew assembleDebug` produces).
+The library is in the app's folder in shared storage
+(`/sdcard/Android/data/com.caving.app/files/library`), which adb can reach with any build of
+the app, release included. Open the app once after installing it, so the folder exists.
 
 `adb` is found via `$ADB`, then the SDK in the project's `local.properties`, `$ANDROID_HOME`, then `PATH`.
 If there's none, **Install adb…** downloads Google's platform-tools (checked against Google's SHA-1) into a per-user folder.

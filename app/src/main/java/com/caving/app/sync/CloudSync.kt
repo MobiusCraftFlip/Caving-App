@@ -13,11 +13,14 @@ import java.io.File
 
 /**
  * Syncing the library with the shared cloud library, only when asked ("Sync now"): never in
- * the background, and not from cave mode. The settings are in `files/cloud.json`, typed in here or
- * sent from the desktop manager over USB.
+ * the background, and not from cave mode. The settings are in private storage (`files/cloud.json`),
+ * typed in here or sent from the desktop manager over USB. The manager can't write to private
+ * storage, so it leaves them in the app's shared folder ([MANAGER_FILE], beside the library), and
+ * [config] moves them into private storage and deletes that copy the next time it's called.
  */
 class CloudSync(context: Context, private val library: LibraryRepository, private val scope: CoroutineScope) {
     private val configFile = File(context.filesDir, "cloud.json")
+    private val fromManager = context.getExternalFilesDir(null)?.let { File(it, MANAGER_FILE) }
     private val engine = SyncEngine(
         root = library.root,
         stateFile = File(context.filesDir, "sync-state.tsv"),
@@ -40,7 +43,18 @@ class CloudSync(context: Context, private val library: LibraryRepository, privat
     private val _status = MutableStateFlow(Status(lastSync = runCatching { engine.lastSync(config().identity) }.getOrDefault(0)))
     val status: StateFlow<Status> = _status
 
-    fun config(): CloudConfig = CloudConfig.load(configFile)
+    fun config(): CloudConfig {
+        importFromManager()
+        return CloudConfig.load(configFile)
+    }
+
+    /** Takes settings sent by the manager into private storage, so the secret key doesn't stay in shared storage. */
+    private fun importFromManager() {
+        val file = fromManager?.takeIf { it.isFile } ?: return
+        val cfg = CloudConfig.load(file)
+        if (cfg != CloudConfig()) CloudConfig.save(configFile, cfg)
+        file.delete()
+    }
 
     fun saveConfig(cfg: CloudConfig) {
         CloudConfig.save(configFile, cfg)
@@ -94,5 +108,10 @@ class CloudSync(context: Context, private val library: LibraryRepository, privat
             finished = s.finished + 1,
             lastSync = runCatching { engine.lastSync(config().identity) }.getOrDefault(s.lastSync),
         )
+    }
+
+    companion object {
+        /** Settings sent by the desktop manager, in the app's shared folder (`Android/data/<package>/files`). */
+        const val MANAGER_FILE = "cloud.json"
     }
 }

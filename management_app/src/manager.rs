@@ -1133,8 +1133,9 @@ impl qobject::Manager {
         });
     }
 
-    /// Copies the cloud settings (secret key included) into the app's private storage on the
-    /// phone, over USB, so the app can sync without typing them in.
+    /// Copies the cloud settings (secret key included) to the phone over USB, so the app can sync
+    /// without typing them in. They go beside the library; the app moves them into its private
+    /// storage and deletes that copy the next time it reads its settings.
     pub fn send_cloud_to_phone(self: Pin<&mut Self>) {
         let cfg = self.rust().cloud.clone();
         self.spawn_job("Sending the cloud settings to the phone", false, move |adb, _, _| {

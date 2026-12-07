@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <files-path name="library" path="library/" />
+    <external-files-path name="library" path="library/" />
+    <!-- Used only when shared storage isn't available (see LibraryLocation). -->
+    <files-path name="private-library" path="library/" />
 </paths>
