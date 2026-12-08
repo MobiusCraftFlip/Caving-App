@@ -1,21 +1,20 @@
 # Publishes HTML test reports to https://caving-reports.k3s.scoutdev.org/ (Garage S3 bucket
 # `caving-reports` in website mode; see cluster/garage/caving-reports.yaml in the infrastructure repo)
-#   main/          the latest runs on main
-#   pr/<number>/   the latest runs of each open pull request, linked from a comment on it
-# Runs after "Tests" or "Integration tests" finishes, with this repository's permissions but
+#   main/          every run on main
+#   pr/<number>/   every run of each pull request, linked from a comment on it
+# Runs after every run of "Tests" or "Integration tests" (passed, failed or cancelled; both upload
+# their reports either way), with this repository's permissions but
 # without running the pull request's code: it only copies the runs' report artifacts into the
 # bucket (.github/scripts/test-reports.sh). The bucket's write key is in the secrets
 # REPORTS_S3_ACCESS_KEY_ID and REPORTS_S3_SECRET_ACCESS_KEY. Pull requests from forks aren't published.
-# Closed pull requests' reports are removed by each publish and by a daily run (no
-# pull_request_target, which GitHub restricts on public repositories).
+# The bucket is only added to: each run gets a new folder, and nothing is ever deleted. Running
+# this workflow by hand rebuilds the index pages.
 name: Test reports
 
 on:
   workflow_run:
     workflows: [Tests, Integration tests]
     types: [completed]
-  schedule:
-    - cron: '30 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -47,6 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
@@ -56,8 +56,8 @@ jobs:
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: .github/scripts/test-reports.sh publish
 
-  prune:
-    if: github.event_name != 'workflow_run'
+  indexes:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       S3_ENDPOINT: https://garage.k3s.scoutdev.org
@@ -69,8 +69,8 @@ jobs:
       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
     steps:
       - uses: actions/checkout@v7
-      - name: Remove closed pull requests' reports
+      - name: Rebuild the index pages
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: .github/scripts/test-reports.sh prune
+        run: .github/scripts/test-reports.sh indexes

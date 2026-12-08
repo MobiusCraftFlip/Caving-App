@@ -313,14 +313,17 @@ changes back to it. Gradle's configuration cache is on (`gradle.properties`), fo
 the run), and each run's summary has a table of results (`mikepenz/action-junit-report`, in
 annotation-only mode so it works with Dependabot's read-only token too).
 
-**HTML test reports.** Both workflows upload their HTML reports as artifacts on every run. When
-a run finishes, [.github/workflows/reports.yml](../.github/workflows/reports.yml) copies them
+**HTML test reports.** Both workflows upload their HTML reports as artifacts on every run,
+passed or failed. When a run finishes, whatever its result, [.github/workflows/reports.yml](../.github/workflows/reports.yml) copies them
 into the S3 bucket `caving-reports` on the project's Garage server, which serves it as a website
 at <https://caving-reports.k3s.scoutdev.org/>:
-`main/` for the latest runs on `main`, and `pr/<number>/` for each open pull request, linked from
-a comment on it that's updated after every run. A closed pull request's folder is removed at the
-next publish or by the workflow's daily run. (It doesn't use `pull_request_target`, which GitHub
-restricts on public repositories.) It writes with a Garage key that may only touch that bucket,
+`main/` lists every run on `main` and `pr/<number>/` every run of that pull request, newest first,
+with the latest of each workflow at the top; each pull request has a comment linking to its
+latest reports, updated after every run. The bucket is only ever added to: each run (and each
+re-run attempt) gets its own folder, `<run id>-<attempt>-<workflow>/`, and nothing is deleted or
+overwritten except the index pages, so old and closed pull requests' reports stay. Running the
+workflow by hand rebuilds the index pages. It writes with a Garage key that may only read and
+write that bucket,
 kept in the repository's Actions secrets `REPORTS_S3_ACCESS_KEY_ID` and
 `REPORTS_S3_SECRET_ACCESS_KEY`. The workflow runs with the repository's permissions but only copies report artifacts
 (with the default branch's `.github/scripts/test-reports.sh`), and pull requests from forks
