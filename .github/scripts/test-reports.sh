@@ -39,12 +39,14 @@ runs() {
     for meta in "$SITE/$1"/*/meta.json; do
         [ -f "$meta" ] || continue
         printf '%s\t%s\n' "$(jq -r '.created // ""' "$meta")" "$meta"
-    done | sort -r
+    done | LC_ALL=C sort -r   # byte order: undated (older) runs last
 }
 
 # The newest run of each workflow of a target.
 latest() {
-    runs "$1" | while IFS=$'\t' read -r _ meta; do
+    # cut, not read: read drops the empty first field of a run with no date (published before
+    # runs had one).
+    runs "$1" | cut -f2 | while read -r meta; do
         printf '%s\t%s\n' "$(jq -r .workflow "$meta")" "$meta"
     done | awk -F'\t' '!seen[$1]++ { print $2 }'
 }
