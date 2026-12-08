@@ -90,13 +90,18 @@ class CaveModeTest {
         device.click(b.centerX(), y)
     }
 
-    /** Runs [block] again (up to 3 times) if the screen changed under an element it was using. */
+    /**
+     * Runs [block] again (up to 5 times) if the screen changed under an element it was using.
+     * Compose can redraw several times in a row while a screen settles (slowly on CI's emulators),
+     * so it waits for the screen to settle between tries.
+     */
     private fun <T> retryStale(block: () -> T): T {
-        repeat(2) {
+        repeat(4) {
             try {
                 return block()
             } catch (_: androidx.test.uiautomator.StaleObjectException) {
                 device.waitForIdle()
+                SystemClock.sleep(300)
             }
         }
         return block()
@@ -104,15 +109,8 @@ class CaveModeTest {
 
     /** Taps [text], finding it again if the screen changed between finding and tapping it. */
     private fun click(text: String) {
-        for (attempt in 1..3) {
-            try {
-                tap(find(text))
-                device.waitForIdle()
-                return
-            } catch (e: androidx.test.uiautomator.StaleObjectException) {
-                if (attempt == 3) throw e
-            }
-        }
+        retryStale { tap(find(text)) }
+        device.waitForIdle()
     }
 
     @Before
