@@ -10,7 +10,7 @@ updates:
   - package-ecosystem: gradle
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       gradle-minor-and-patch:
         update-types: [minor, patch]
@@ -27,7 +27,7 @@ updates:
   - package-ecosystem: cargo
     directory: /management_app
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]
@@ -37,7 +37,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       actions:
         patterns: ["*"]
