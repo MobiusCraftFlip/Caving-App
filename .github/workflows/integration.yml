@@ -76,7 +76,7 @@ jobs:
       # cold-booting (about a minute saved per job).
       - name: Emulator snapshot cache
         id: avd-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.android/avd/*
