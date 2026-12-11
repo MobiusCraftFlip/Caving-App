@@ -20,7 +20,7 @@ zune-jpeg = "0.5"
 base64 = "0.23"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # 3.5.x: 3.6 switched its TLS crypto from ring to aws-lc-rs, which needs CMake to build.
-ureq = "~3.5"
+ureq = "~3.6"
 sha1 = "0.11"
 roxmltree = "0.21"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
